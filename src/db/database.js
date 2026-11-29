@@ -1,0 +1,76 @@
+const Database = require('better-sqlite3');
+const fs = require('fs');
+const path = require('path');
+
+const DATA_DIR = path.join(__dirname, '..', '..', 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// DB_PATH permite usar otra base (p. ej. una copia para pruebas)
+const db = new Database(process.env.DB_PATH || path.join(DATA_DIR, 'minimarket.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+/**
+ * Esquema
+ *  productos:
+ *    costo_unitario       -> c   (Bs por unidad)
+ *    costo_pedido         -> K   (Bs por pedido)
+ *    porcentaje_mantener  -> i   (% anual del costo unitario; H = i/100 * c)
+ *    tiempo_entrega_dias  -> L   (días)
+ *    demanda_anual        -> d   (unidades por año)
+ *  config_caja:
+ *    num_cajas            -> s   (servidores)
+ *    tiempo_atencion_min  -> 1/μ (minutos por cliente)
+ *    capacidad_maxima     -> K   (opcional, NULL = capacidad infinita)
+ */
+function crearTablas() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS productos (
+      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+      nombre              TEXT    NOT NULL,
+      categoria           TEXT    NOT NULL,
+      stock_actual        INTEGER NOT NULL DEFAULT 0 CHECK (stock_actual >= 0),
+      costo_unitario      REAL    NOT NULL CHECK (costo_unitario > 0),
+      costo_pedido        REAL    NOT NULL CHECK (costo_pedido >= 0),
+      porcentaje_mantener REAL    NOT NULL CHECK (porcentaje_mantener >= 0),
+      tiempo_entrega_dias REAL    NOT NULL CHECK (tiempo_entrega_dias >= 0),
+      demanda_anual       REAL    NOT NULL CHECK (demanda_anual >= 0)
+    );
+
+    CREATE TABLE IF NOT EXISTS ventas (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
+      cantidad    INTEGER NOT NULL CHECK (cantidad > 0),
+      fecha_hora  TEXT    NOT NULL  -- 'YYYY-MM-DD HH:MM:SS' hora local
+    );
+    CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha_hora);
+    CREATE INDEX IF NOT EXISTS idx_ventas_producto ON ventas(producto_id);
+
+    CREATE TABLE IF NOT EXISTS config_caja (
+      id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+      num_cajas                 INTEGER NOT NULL CHECK (num_cajas >= 1),
+      tiempo_atencion_min       REAL    NOT NULL CHECK (tiempo_atencion_min > 0),
+      capacidad_maxima          INTEGER CHECK (capacidad_maxima IS NULL OR capacidad_maxima >= 1),
+      costo_cajero_hora         REAL    NOT NULL CHECK (costo_cajero_hora >= 0),
+      costo_espera_cliente_hora REAL    NOT NULL CHECK (costo_espera_cliente_hora >= 0)
+    );
+
+    -- Usuarios del sistema. La contraseña se guarda como hash scrypt con sal aleatoria.
+    CREATE TABLE IF NOT EXISTS usuarios (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      usuario    TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+      nombre     TEXT    NOT NULL,
+      clave_hash TEXT    NOT NULL,       -- 'scrypt$<sal hex>$<hash hex>'
+      creado_en  TEXT    NOT NULL
+    );
+
+    -- Sesiones activas. Se guarda el SHA-256 del token, nunca el token en claro.
+    CREATE TABLE IF NOT EXISTS sesiones (
+      token_hash TEXT    PRIMARY KEY,
+      usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+      expira     INTEGER NOT NULL        -- epoch en milisegundos
+    );
+  `);
+}
+
+module.exports = { db, crearTablas };

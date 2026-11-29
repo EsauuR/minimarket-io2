@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Minimarket IO II</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><path d='M9 12h14l-1.5 9h-11z M12 12a4 4 0 0 1 8 0' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/></svg>" />
+  <!-- Aplica el tema antes de pintar para evitar parpadeo -->
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('tema'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <!-- Librerías servidas localmente desde node_modules (funciona sin internet) -->
+  <link rel="stylesheet" href="/vendor/inter/index.css" />
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="/vendor/chart/chart.umd.js"></script>
+  <script src="/vendor/katex/katex.min.js"></script>
+  <script src="/vendor/lucide/lucide.min.js"></script>
+</head>
+<body>
+  <!-- ==================== Login ==================== -->
+  <div class="login" id="login" hidden>
+    <section class="login-marca">
+      <div class="brand">
+        <div class="brand-logo"><i data-lucide="store"></i></div>
+        <div>
+          <div class="brand-title">Minimarket</div>
+          <div class="brand-sub">Investigación Operativa II</div>
+        </div>
+      </div>
+      <div class="login-hero">
+        <h1>Decisiones de inventario y caja basadas en datos.</h1>
+        <p>Teoría de Inventarios y Teoría de Colas aplicadas a la operación diaria de un minimarket.</p>
+        <ul>
+          <li><i data-lucide="package"></i> EOQ, punto de reorden y descuentos por cantidad</li>
+          <li><i data-lucide="users"></i> Modelos M/M/1, M/M/s, M/M/1/K y M/M/s/K</li>
+          <li><i data-lucide="line-chart"></i> Demanda y llegadas calculadas con ventas reales</li>
+        </ul>
+      </div>
+      <small>Proyecto universitario · Bolivia</small>
+    </section>
+
+    <section class="login-panel">
+      <form class="login-form" id="formLogin" novalidate>
+        <h2>Iniciar sesión</h2>
+        <p class="sub">Ingresa con tu usuario para acceder al sistema.</p>
+        <label class="campo">
+          <span>Usuario</span>
+          <div class="input-icono"><i data-lucide="user"></i><input name="usuario" autocomplete="username" required /></div>
+          <small class="error" data-error="usuario"></small>
+        </label>
+        <label class="campo">
+          <span>Contraseña</span>
+          <div class="input-icono">
+            <i data-lucide="lock"></i>
+            <input name="clave" type="password" autocomplete="current-password" required />
+            <button type="button" class="btn-icono ver-clave" id="verClave" aria-label="Mostrar contraseña"><i data-lucide="eye"></i></button>
+          </div>
+          <small class="error" data-error="clave"></small>
+        </label>
+        <div class="aviso aviso-peligro" id="loginError" hidden></div>
+        <button type="submit" class="btn btn-primario btn-grande" id="btnLogin"><i data-lucide="log-in"></i> Entrar</button>
+        <button type="button" class="btn btn-fantasma tema-login" data-tema-toggle aria-label="Cambiar tema">
+          <i data-lucide="moon" class="solo-claro"></i><i data-lucide="sun" class="solo-oscuro"></i>
+          <span class="solo-claro">Modo oscuro</span><span class="solo-oscuro">Modo claro</span>
+        </button>
+      </form>
+    </section>
+  </div>
+
+  <!-- ==================== Aplicación ==================== -->
+  <div class="app" id="app" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo"><i data-lucide="store"></i></div>
+        <div>
+          <div class="brand-title">Minimarket</div>
+          <div class="brand-sub">Investigación Operativa II</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Navegación principal">
+        <span class="nav-grupo">General</span>
+        <a href="#/dashboard" data-ruta="dashboard"><i data-lucide="layout-dashboard"></i>Dashboard</a>
+        <span class="nav-grupo">Modelos</span>
+        <a href="#/inventarios" data-ruta="inventarios"><i data-lucide="package"></i>Inventarios</a>
+        <a href="#/caja" data-ruta="caja"><i data-lucide="shopping-cart"></i>Caja / Ventas</a>
+        <a href="#/colas" data-ruta="colas"><i data-lucide="users"></i>Colas</a>
+        <span class="nav-grupo">Proyecto</span>
+        <a href="#/acerca" data-ruta="acerca"><i data-lucide="graduation-cap"></i>Acerca del proyecto</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <i data-lucide="sigma"></i> Inventarios · Colas
+      </div>
+    </aside>
+
+    <div class="overlay" id="overlay"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="btn-icono menu-btn" id="menuBtn" aria-label="Abrir menú"><i data-lucide="menu"></i></button>
+        <div class="topbar-titulo">
+          <h1 id="tituloPagina">Dashboard</h1>
+          <span class="topbar-fecha" id="fechaHoy"></span>
+        </div>
+        <button class="btn-icono" data-tema-toggle aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">
+          <i data-lucide="moon" class="solo-claro"></i><i data-lucide="sun" class="solo-oscuro"></i>
+        </button>
+        <div class="menu-usuario">
+          <button class="chip-usuario" id="btnUsuario" aria-haspopup="menu" aria-expanded="false">
+            <span class="avatar" id="avatarUsuario">A</span>
+            <span class="chip-nombre" id="nombreUsuario">admin</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="desplegable" id="menuUsuario" role="menu" hidden>
+            <button role="menuitem" id="btnCambiarClave"><i data-lucide="key-round"></i> Cambiar contraseña</button>
+            <button role="menuitem" id="btnSalir" class="peligro"><i data-lucide="log-out"></i> Cerrar sesión</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="contenido" id="contenido">
+        <div class="cargando"><span class="spinner"></span> Cargando…</div>
+      </main>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="js/proyecto.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/vistas/inventarios.js"></script>
+  <script src="js/vistas/caja.js"></script>
+  <script src="js/vistas/colas.js"></script>
+  <script src="js/vistas/dashboard.js"></script>
+  <script src="js/vistas/acerca.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

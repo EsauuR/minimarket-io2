@@ -1,0 +1,229 @@
+# Minimarket IO II
+
+Sistema web de gestión para un minimarket boliviano que aplica **Teoría de Inventarios** y **Teoría de Colas** (Investigación Operativa II) sobre datos reales de ventas.
+
+Responde a dos preguntas que tiene todo minimarket:
+
+1. **¿Cuánto y cuándo pedir de cada producto?** Con el lote económico (EOQ), el punto de reorden y sus variantes.
+2. **¿Cuántas cajas abrir en la hora pico?** Con modelos de colas M/M/1, M/M/s, M/M/1/K y M/M/s/K, más una optimización de costos.
+
+Los dos módulos usan la misma fuente de datos. Cada venta registrada en caja descuenta stock, sirve para estimar la **demanda anual d** de los inventarios y cuenta como un **cliente que llega** para estimar la tasa **λ** de las colas.
+
+---
+
+## Tecnologías
+
+| Capa | Tecnología |
+|---|---|
+| Backend | Node.js 18+ · Express 4 |
+| Base de datos | SQLite (better-sqlite3) |
+| Frontend | HTML, CSS y JavaScript puro (sin frameworks) |
+| Gráficos | Chart.js 4 |
+| Fórmulas | KaTeX |
+| Íconos y tipografía | Lucide · Inter |
+| Seguridad | Contraseñas con hash **scrypt** y sal aleatoria · sesiones con cookie `httpOnly` |
+| Pruebas | `node:test` (incluido en Node, sin dependencias extra) |
+
+Todas las librerías del frontend se instalan con npm y las sirve el propio servidor, así que **el sistema funciona sin internet**.
+
+---
+
+## Instalación y ejecución
+
+Requisitos: **Node.js 18 o superior** (probado con Node 24).
+
+```bash
+npm install
+npm start
+```
+
+Abrir **http://localhost:3000** e ingresar con:
+
+| Usuario | Contraseña |
+|---|---|
+| `admin` | `admin123` |
+
+> Cambia la contraseña después del primer ingreso, desde el menú de usuario (arriba a la derecha) o con `npm run usuario -- admin NuevaClave`.
+
+La primera vez que arranca, el servidor crea la base `data/minimarket.db` con datos de ejemplo:
+- **10 productos** típicos (arroz, aceite, azúcar, fideo, leche, etc.) con precios en Bs.
+- **300 ventas** de los últimos 30 días, con más ventas al mediodía y en la tarde.
+- La configuración de caja.
+
+### Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `npm start` | Inicia el servidor en el puerto 3000 (`PORT=4000 npm start` para usar otro). |
+| `npm run dev` | Igual, pero se reinicia al guardar cambios. |
+| `npm test` | Ejecuta las 52 pruebas automáticas de inventarios y colas. |
+| `npm run seed` | **Borra** productos, ventas y configuración, y vuelve a cargar los datos de ejemplo. No borra los usuarios. |
+| `npm run usuario -- <usuario> <clave>` | Crea un usuario o cambia su contraseña. |
+
+### Variables de entorno opcionales
+
+| Variable | Uso |
+|---|---|
+| `PORT` | Puerto del servidor (por defecto 3000). |
+| `DB_PATH` | Ruta de otra base de datos, por ejemplo una copia para pruebas. |
+| `ADMIN_PASSWORD` | Contraseña del usuario `admin` cuando se crea la base por primera vez. |
+| `COOKIE_SECURE=1` | Marca la cookie de sesión como `Secure` (si se sirve con HTTPS). |
+
+---
+
+## Módulos
+
+### Dashboard
+Resumen del día calculado con los datos de la base:
+- **Productos por reabastecer** (stock ≤ R), con un botón para ir a cada uno.
+- **Ahorro anual de la política EOQ** frente a la política actual, que pide 1 mes de demanda (Q = d/12).
+- **Ventas de hoy y de los últimos 7 días** (gráfico de línea).
+- **Hora pico**, λ en esa hora, **número recomendado de cajas** y espera promedio Wq.
+- **Top 5** productos más vendidos.
+
+### Inventarios
+Notación de Hillier-Lieberman: d, K, c, h = i·c, L.
+
+- **CRUD de productos** con validaciones.
+- **EOQ básico** por producto:
+  - Q* = √(2dK/h)
+  - N = d/Q*
+  - T = Q*/d·365
+  - R = (d/365)·L
+  - CT = d·c + (d/Q)·K + h·Q/2, desglosado.
+- Alerta **«PEDIR YA»** cuando stock_actual ≤ R.
+- **Curva de costos** (pedir, mantener y total en función de Q) con Q* marcado.
+- **Calculadora de modelos**:
+  - EOQ con **faltantes planeados**: Q*, S* y faltante máximo.
+  - EOQ con **producción gradual**: Q* e Imax.
+  - **Descuentos por cantidad**: tabla por rango con Q calculado, Q ajustado, costos y CT. Marca el óptimo.
+- Cada resultado muestra la **fórmula general y la fórmula con los valores reemplazados**.
+
+### Caja / Ventas
+Conecta inventarios con colas.
+
+- **Punto de venta**: registra la venta y descuenta el stock. Rechaza la venta si no hay stock suficiente y avisa si el producto queda bajo su punto de reorden.
+- **Historial** con filtros por fecha y producto.
+- **Demanda real**: d_real = (unidades de los últimos n días / n) × 365, comparada con la d actual. El botón «Actualizar demanda d con datos reales» la guarda, y desde ese momento el EOQ usa la demanda observada.
+- **Llegadas λ** por franja horaria (λ_h = clientes en la franja h / días observados), con gráfico y hora pico. El botón «Analizar esta hora en Colas» envía ese λ al módulo de Colas.
+
+El período de observación son los **días completos** (de ayer hacia atrás): el día de hoy se excluye porque todavía no termina.
+
+### Colas
+Entradas: λ (puede venir de Caja), tiempo medio de atención (μ = 60/tiempo), número de cajas s y capacidad K opcional.
+
+- **Detecta el modelo**: M/M/1, M/M/s, M/M/1/K o M/M/s/K.
+- Calcula ρ, P0, Lq, L, Wq y W, con los tiempos en minutos. En los modelos con K también calcula λ̄, P_K y los clientes perdidos por hora; en M/M/s, la probabilidad de esperar (Erlang C).
+- **Advertencia de inestabilidad** si ρ ≥ 1 en un modelo sin límite.
+- **Tabla y gráfico de Pn**.
+- **Optimización** para s = 1…6: Wq, L y costo total por hora CT = s·Cs + L·Cw. Resalta el número óptimo de cajas y escribe la recomendación en texto.
+- **Simulación animada**: clientes que llegan, hacen fila y se atienden. Controles de iniciar, pausar y velocidad, con los valores en vivo y los promedios observados frente a los teóricos.
+
+### Acerca del proyecto
+Objetivos, conexión entre módulos, notación, todas las fórmulas con KaTeX e integrantes del grupo.
+Los datos del grupo (universidad, docente, integrantes) se editan en **[public/js/proyecto.js](public/js/proyecto.js)**.
+
+---
+
+## Estructura
+
+```
+minimarket-io2/
+├── server.js                  # Express: archivos estáticos, librerías locales, API y sesión
+├── src/
+│   ├── db/database.js         # Conexión SQLite y creación de tablas
+│   ├── db/seed.js             # Datos de ejemplo (10 productos, 300 ventas)
+│   ├── services/              # Lógica de negocio y CÁLCULOS
+│   │   ├── inventarios.js     #   EOQ, faltantes, producción, descuentos
+│   │   ├── colas.js           #   M/M/1, M/M/s, M/M/1/K, M/M/s/K y optimización
+│   │   ├── ventas.js          #   Registro de ventas, demanda real y λ por hora
+│   │   ├── dashboard.js       #   EOQ vs política actual, hora pico, top 5
+│   │   ├── productos.js       #   CRUD y validaciones
+│   │   ├── caja.js            #   Configuración de caja
+│   │   └── auth.js            #   Usuarios, hash scrypt y sesiones
+│   ├── routes/                # Endpoints REST (/api/...)
+│   └── scripts/usuario.js     # npm run usuario
+├── public/
+│   ├── index.html             # Login + estructura de la aplicación
+│   ├── css/styles.css         # Sistema de diseño (modo claro y oscuro)
+│   └── js/
+│       ├── utils.js           # API, tema, íconos, gráficos, KaTeX, toasts, modales
+│       ├── app.js             # Sesión y enrutador
+│       ├── proyecto.js        # Datos del grupo (editar)
+│       └── vistas/            # dashboard, inventarios, caja, colas, acerca
+├── test/                      # Pruebas automáticas (npm test)
+└── data/minimarket.db         # Se crea al iniciar (no se sube al repositorio)
+```
+
+### Base de datos
+
+| Tabla | Campos |
+|---|---|
+| `productos` | id, nombre, categoria, stock_actual, costo_unitario (c), costo_pedido (K), porcentaje_mantener (i, en %), tiempo_entrega_dias (L), demanda_anual (d) |
+| `ventas` | id, producto_id, cantidad, fecha_hora |
+| `config_caja` | id, num_cajas (s), tiempo_atencion_min, capacidad_maxima (K, opcional), costo_cajero_hora, costo_espera_cliente_hora |
+| `usuarios` | id, usuario, nombre, clave_hash (`scrypt$sal$hash`), creado_en |
+| `sesiones` | token_hash (SHA-256 del token), usuario_id, expira |
+
+---
+
+## Pruebas
+
+```bash
+npm test
+```
+
+Son 52 pruebas que comparan los resultados con ejercicios resueltos (tolerancia ±0,01):
+
+| Modelo | Caso |
+|---|---|
+| EOQ | d=600, K=60, h=20 → Q*=60, pedir=600, mantener=600 |
+| Faltantes | d=12000, K=70, h=9,5, p=11 → Q*≈574,1, S*≈308,0 |
+| Producción gradual | d=7200, K=150, h=2,61, r=25000 → Q*≈1078,12 |
+| Descuentos | d=5000, K=150, i=0,30 → Q=3001, CT≈599 766,42 |
+| M/M/1 | λ=10, μ=15 → P0=0,3333, Lq=1,333, W=12 min |
+| M/M/2 | λ=80, μ=50 → P0=0,1111, Lq=2,844, L=4,444 |
+| M/M/4 | λ=72, μ=30 → P0=0,0831, Lq=0,4306, Wq≈0,359 min |
+| M/M/1/K | λ=16, μ=20, K=10 → P0=0,2188, Ls=2,9663, Ws≈11,39 min |
+| M/M/2/5 | λ=15, μ=15 → P0=0,3404, Lq=0,234, L=1,213 |
+
+Además se comprueban propiedades generales:
+- ΣPn = 1.
+- La ley de Little (L = λW).
+- M/M/s/K con K grande da lo mismo que M/M/s.
+- Faltantes con p → ∞ vuelve al EOQ básico.
+- Las validaciones de los datos de entrada.
+
+---
+
+## Capturas sugeridas
+
+Para el informe o la presentación, se recomienda guardar estas capturas en `docs/capturas/`:
+
+| Archivo | Pantalla | Qué debe verse |
+|---|---|---|
+| `01-login.png` | Login | Pantalla de ingreso (modo claro). |
+| `02-dashboard.png` | Dashboard | Indicadores, productos por reabastecer y la comparación EOQ vs. política actual. |
+| `03-eoq-producto.png` | Inventarios → Productos y EOQ | Un producto con «PEDIR YA», sus fórmulas sustituidas y la curva de costos. |
+| `04-descuentos.png` | Inventarios → Calculadora | Tabla de descuentos por cantidad con la fila óptima resaltada. |
+| `05-punto-venta.png` | Caja → Punto de venta | Venta registrada con el aviso «PEDIR YA». |
+| `06-llegadas.png` | Caja → Llegadas λ | Gráfico de λ por hora con la hora pico en rojo. |
+| `07-colas.png` | Colas | Modelo detectado, tarjetas de resultados y gráfico de Pn (por ejemplo con λ = 28). |
+| `08-optimizacion.png` | Colas | Tabla s = 1…6 con el número óptimo de cajas y la recomendación. |
+| `09-simulacion.png` | Colas | Simulación en marcha con clientes en fila. |
+| `10-modo-oscuro.png` | Cualquiera | La misma pantalla en modo oscuro. |
+| `11-movil.png` | Dashboard en celular | Vista responsive (ancho ~390 px). |
+
+---
+
+## Limitaciones conocidas
+
+- La tabla `ventas` no tiene precio de venta, así que los importes se calculan **a costo** (cantidad × costo unitario).
+- Con las 300 ventas de ejemplo, en la hora pico λ es de ~1,4 clientes/h y el análisis de colas da esperas casi nulas. Para mostrar un caso más realista se puede escribir un λ a mano en el módulo de Colas (por ejemplo λ = 28 clientes/h).
+- Los modelos suponen llegadas de Poisson y tiempos de atención exponenciales (M/M), y demanda constante en los modelos de inventario.
+
+---
+
+## Licencia
+
+MIT. Proyecto académico para la materia Investigación Operativa II.
