@@ -30,7 +30,9 @@ Todas las librerías del frontend se instalan con npm y las sirve el propio serv
 
 ## Instalación y ejecución
 
-Requisitos: **Node.js 18 o superior** (probado con Node 24).
+Requisitos: **Node.js 20 o superior** (probado con Node 24).
+
+En Windows también se puede abrir con **doble clic en `iniciar.bat`**: instala las dependencias si faltan, arranca el servidor y abre el navegador.
 
 ```bash
 npm install
@@ -65,9 +67,45 @@ La primera vez que arranca, el servidor crea la base `data/minimarket.db` con da
 | Variable | Uso |
 |---|---|
 | `PORT` | Puerto del servidor (por defecto 3000). |
+| `HOST` | Interfaz en la que escucha (por defecto `0.0.0.0`). |
+| `SESSION_SECRET` | Secreto con el que se firman (HMAC) los tokens de sesión guardados. Obligatorio en producción; en local se usa un valor de desarrollo. |
 | `DB_PATH` | Ruta de otra base de datos, por ejemplo una copia para pruebas. |
 | `ADMIN_PASSWORD` | Contraseña del usuario `admin` cuando se crea la base por primera vez. |
-| `COOKIE_SECURE=1` | Marca la cookie de sesión como `Secure` (si se sirve con HTTPS). |
+| `COOKIE_SECURE=1` | Fuerza la cookie `Secure`. No hace falta en Render: se activa sola cuando la petición llega por HTTPS. |
+| `TZ` | Zona horaria (en Render se usa `America/La_Paz`). |
+
+---
+
+## Publicar en Render
+
+El repositorio incluye un [`render.yaml`](render.yaml) para publicarlo gratis en [Render.com](https://render.com) como *Web Service*.
+
+1. Sube el proyecto a GitHub (ya incluye `render.yaml`).
+2. Entra a **https://dashboard.render.com** e inicia sesión con **GitHub**.
+3. Pulsa **New → Blueprint**, autoriza el acceso al repositorio `minimarket-io2` y selecciónalo.
+4. Render lee `render.yaml` y muestra el servicio `minimarket-io2` (plan **Free**). Pulsa **Deploy Blueprint**.
+5. Espera a que el log diga `Minimarket IO II en ejecución` y el estado pase a **Live** (2–5 min la primera vez).
+6. Abre la URL `https://minimarket-io2-xxxx.onrender.com` que aparece arriba e ingresa con `admin` / `admin123`.
+
+Lo que configura `render.yaml`:
+
+| Opción | Valor |
+|---|---|
+| Plan | `free` |
+| Build | `npm install` |
+| Start | `npm start` |
+| Health check | `/salud` |
+| `SESSION_SECRET` | Generado por Render (`generateValue: true`) |
+| `NODE_ENV` | `production` |
+| `TZ` | `America/La_Paz` (para que «hoy» y las horas pico sean las de Bolivia) |
+
+**Alternativa manual** (sin Blueprint): *New → Web Service* → elegir el repo → Runtime **Node**, Build `npm install`, Start `npm start`, Instance type **Free**, y en *Environment* agregar `SESSION_SECRET` (cualquier texto largo y aleatorio) y `TZ = America/La_Paz`.
+
+**A tener en cuenta en el plan gratuito:**
+- El disco es temporal: en cada reinicio o nuevo deploy la base se borra y el servidor la **vuelve a crear sola** con los 10 productos, las 300 ventas, la configuración de caja y el usuario `admin`. Las ventas o cambios de contraseña hechos en línea no se conservan.
+- Si nadie lo usa durante 15 minutos, el servicio se duerme; la siguiente visita tarda ~1 minuto en despertarlo (y la base vuelve a los datos de ejemplo).
+- Cada `git push` a `main` vuelve a publicar automáticamente.
+- Como la contraseña por defecto es pública, se puede definir otra en *Environment* con `ADMIN_PASSWORD` (se aplica al crear la base).
 
 ---
 

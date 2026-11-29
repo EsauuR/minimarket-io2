@@ -13,19 +13,29 @@ const cajaRoutes = require('./src/routes/caja');
 const colasRoutes = require('./src/routes/colas');
 const dashboardRoutes = require('./src/routes/dashboard');
 
-// Inicializa la base de datos, carga datos de ejemplo si está vacía y crea el usuario admin
+// Inicializa la base de datos. Si no existe o está vacía (p. ej. en Render, donde el disco gratuito
+// se borra en cada reinicio) crea las tablas, carga los datos de ejemplo y el usuario admin.
 crearTablas();
 sembrarDatos(db);
 if (auth.asegurarAdmin()) {
   console.log(`Usuario inicial creado → usuario: ${auth.USUARIO_INICIAL} · contraseña: ${auth.CLAVE_INICIAL}`);
   console.log('Cámbiala desde el menú de usuario o con: npm run usuario -- admin <nueva>');
 }
+if (process.env.NODE_ENV === 'production' && auth.usaSecretoDesarrollo()) {
+  console.warn('AVISO: SESSION_SECRET no está definida; se usa el secreto de desarrollo.');
+}
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0'; // 0.0.0.0 = accesible desde fuera del contenedor (Render)
 const nm = (p) => path.join(__dirname, 'node_modules', p);
 
+// Render (y otros servicios) ponen un proxy HTTPS delante: así req.secure y req.ip son los reales
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
+
+// Verificación de estado para Render (pública, no toca datos sensibles)
+app.get('/salud', (req, res) => res.json({ ok: true }));
 app.use(express.json({ limit: '100kb' }));
 
 // Librerías del frontend servidas localmente (funciona sin internet)
@@ -59,6 +69,6 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Error interno del servidor' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Minimarket IO II en ejecución: http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Minimarket IO II en ejecución: http://localhost:${PORT} (escuchando en ${HOST}:${PORT})`);
 });

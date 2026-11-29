@@ -10,6 +10,9 @@
     "usuario": "node src/scripts/usuario.js",
     "test": "node --test \"test/**/*.test.js\""
   },
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
   "dependencies": {
     "@fontsource-variable/inter": "^5.1.0",

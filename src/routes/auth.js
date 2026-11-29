@@ -2,7 +2,7 @@ const router = require('express').Router();
 const auth = require('../services/auth');
 
 router.post('/login', (req, res) => {
-  const ip = req.ip;
+  const ip = req.ip; // IP real del cliente (con 'trust proxy' se lee de X-Forwarded-For en Render)
   const espera = auth.bloqueado(ip);
   if (espera) {
     return res.status(429).json({ error: `Demasiados intentos fallidos. Intenta de nuevo en ${Math.ceil(espera / 60)} min.` });
@@ -19,13 +19,13 @@ router.post('/login', (req, res) => {
     return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
   }
   auth.limpiarFallos(ip);
-  res.setHeader('Set-Cookie', auth.cookieSesion(s.token));
+  res.setHeader('Set-Cookie', auth.cookieSesion(s.token, undefined, req.secure));
   res.json({ usuario: s.usuario });
 });
 
 router.post('/logout', (req, res) => {
   auth.cerrarSesion(auth.leerCookie(req));
-  res.setHeader('Set-Cookie', auth.cookieSesion('', 0));
+  res.setHeader('Set-Cookie', auth.cookieSesion('', 0, req.secure));
   res.json({ ok: true });
 });
 

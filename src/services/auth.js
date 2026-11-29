@@ -52,7 +52,19 @@ function asegurarAdmin() {
 }
 
 // ---------- Sesiones ----------
-const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
+/**
+ * Secreto del servidor para las sesiones. En producción (Render) llega por la variable SESSION_SECRET;
+ * el valor por defecto es solo para desarrollo local.
+ */
+const SECRETO_DESARROLLO = 'solo-desarrollo-local-no-usar-en-produccion';
+const SECRETO_SESION = process.env.SESSION_SECRET || SECRETO_DESARROLLO;
+const usaSecretoDesarrollo = () => SECRETO_SESION === SECRETO_DESARROLLO;
+
+/**
+ * En la tabla sesiones se guarda el HMAC-SHA256(token, SESSION_SECRET), nunca el token en claro:
+ * quien lea la base de datos no puede reconstruir una cookie válida sin conocer el secreto.
+ */
+const sha256 = (t) => crypto.createHmac('sha256', SECRETO_SESION).update(String(t)).digest('hex');
 
 function iniciarSesion(usuario, clave) {
   const u = db.prepare('SELECT * FROM usuarios WHERE usuario = ?').get(String(usuario ?? '').trim());
@@ -128,9 +140,13 @@ function leerCookie(req, nombre = COOKIE) {
   }
   return null;
 }
-function cookieSesion(token, maxAgeMs = DURACION_SESION_MS) {
+/**
+ * Cookie de sesión. Se marca «Secure» si la petición llegó por HTTPS (req.secure; detrás del proxy
+ * de Render funciona gracias a app.set('trust proxy', 1)) o si se fuerza con COOKIE_SECURE=1.
+ */
+function cookieSesion(token, maxAgeMs = DURACION_SESION_MS, segura = false) {
   return `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(maxAgeMs / 1000)}`
-    + (process.env.COOKIE_SECURE === '1' ? '; Secure' : '');
+    + (segura || process.env.COOKIE_SECURE === '1' ? '; Secure' : '');
 }
 
 /** Middleware: exige sesión válida. */
@@ -144,5 +160,5 @@ function requerirSesion(req, res, next) {
 module.exports = {
   asegurarAdmin, crearOActualizarUsuario, iniciarSesion, cerrarSesion, cambiarClave,
   bloqueado, registrarFallo, limpiarFallos, leerCookie, cookieSesion, requerirSesion,
-  USUARIO_INICIAL, CLAVE_INICIAL,
+  usaSecretoDesarrollo, USUARIO_INICIAL, CLAVE_INICIAL,
 };

@@ -1,0 +1,23 @@
+# Configuración para Render.com (Blueprint): https://render.com/docs/blueprint-spec
+# La base SQLite vive en el disco temporal del servicio: se borra en cada reinicio o redeploy
+# y el servidor la vuelve a crear sola con los datos de ejemplo y el usuario admin.
+services:
+  - type: web
+    name: minimarket-io2
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /salud
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      # Hora de Bolivia para "ventas de hoy", llegadas por hora y fechas de las ventas
+      - key: TZ
+        value: America/La_Paz
+      # Opcional: contraseña inicial del usuario admin (si no se define, es admin123)
+      # - key: ADMIN_PASSWORD
+      #   sync: false
