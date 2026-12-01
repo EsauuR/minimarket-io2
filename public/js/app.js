@@ -5,6 +5,7 @@
 
 const $app = document.getElementById('app');
 const $login = document.getElementById('login');
+const $landing = document.getElementById('landing');
 const $titulo = document.getElementById('tituloPagina');
 const $sidebar = document.getElementById('sidebar');
 const $overlay = document.getElementById('overlay');
@@ -34,7 +35,7 @@ async function navegar() {
     if (activo) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   $titulo.textContent = TITULOS[vista];
-  document.title = `${TITULOS[vista]} · Minimarket IO II`;
+  document.title = `${TITULOS[vista]} · OptiMarket`;
   cerrarMenu();
   cerrarModal();
   limpiarGraficos();
@@ -89,7 +90,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') alternarMe
 document.getElementById('btnSalir').addEventListener('click', async () => {
   alternarMenuUsuario(false);
   try { await api('/auth/logout', { method: 'POST' }); } catch { /* igual se cierra en el cliente */ }
-  mostrarLogin();
+  mostrarLanding();
   toast('Sesión cerrada', 'info');
 });
 
@@ -136,27 +137,48 @@ document.getElementById('btnCambiarClave').addEventListener('click', () => {
 });
 
 // ---------- Login ----------
+function mostrarLanding() {
+  usuarioActual = null;
+  cerrarModal();
+  limpiarGraficos();
+  $app.hidden = true;
+  $login.hidden = true;
+  $landing.hidden = false;
+  document.title = 'OptiMarket';
+  window.dispatchEvent(new CustomEvent('landingmostrar'));
+}
+
 function mostrarLogin(mensaje) {
   usuarioActual = null;
   cerrarModal();
   limpiarGraficos();
   $app.hidden = true;
+  $landing.hidden = true;
   $login.hidden = false;
   const err = document.getElementById('loginError');
   err.hidden = !mensaje;
   if (mensaje) err.innerHTML = `${ico('alert-octagon')}<div>${esc(mensaje)}</div>`;
-  document.title = 'Iniciar sesión · Minimarket IO II';
+  document.title = 'Iniciar sesión · OptiMarket';
   setTimeout(() => document.querySelector('#formLogin [name=usuario]')?.focus(), 50);
 }
 
 function mostrarApp(usuario) {
   usuarioActual = usuario;
+  $landing.hidden = true;
   $login.hidden = true;
   $app.hidden = false;
   document.getElementById('nombreUsuario').textContent = usuario.usuario;
   document.getElementById('avatarUsuario').textContent = (usuario.nombre || usuario.usuario).charAt(0).toUpperCase();
   navegar();
 }
+
+document.addEventListener('click', (evento) => {
+  if (evento.target.closest('[data-show-login]')) mostrarLogin();
+});
+
+document.querySelectorAll('[data-show-landing]').forEach((boton) => {
+  boton.addEventListener('click', () => mostrarLanding());
+});
 
 window.addEventListener('sesionexpirada', () => {
   if (usuarioActual) mostrarLogin('Tu sesión expiró. Vuelve a iniciar sesión.');
@@ -204,6 +226,7 @@ document.getElementById('formLogin').addEventListener('submit', async (e) => {
     const r = await api('/auth/yo');
     mostrarApp(r.usuario);
   } catch (err) {
-    mostrarLogin(err.status && err.status !== 401 ? err.message : '');
+    if (err.status === 401) mostrarLanding();
+    else mostrarLogin(err.message);
   }
 })();

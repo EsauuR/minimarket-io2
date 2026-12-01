@@ -94,7 +94,7 @@ vistas.dashboard = async function () {
       <!-- Ventas 7 días -->
       <div class="card">
         <h2>Ventas de los últimos 7 días</h2>
-        <p class="sub">Clientes atendidos e importe (a costo) por día, incluido hoy.</p>
+        <p class="sub">Clientes atendidos e importe a precio de venta por día, incluido hoy.</p>
         <div class="chart-box"><canvas id="gSemana"></canvas></div>
       </div>
 

@@ -26,15 +26,17 @@ const registrarTx = db.transaction(({ producto_id, cantidad }) => {
     .run(cantidad, producto_id, cantidad);
   if (upd.changes === 0) throw new ErrorValidacion({ cantidad: 'Stock insuficiente.' });
 
+  const precio_unitario = p.precio_venta;
   const fecha_hora = formatearFechaLocal();
-  const info = db.prepare('INSERT INTO ventas (producto_id, cantidad, fecha_hora) VALUES (?, ?, ?)')
-    .run(producto_id, cantidad, fecha_hora);
+  const info = db.prepare('INSERT INTO ventas (producto_id, cantidad, precio_unitario, fecha_hora) VALUES (?, ?, ?, ?)')
+    .run(producto_id, cantidad, precio_unitario, fecha_hora);
 
   const actualizado = analizarProducto(db.prepare('SELECT * FROM productos WHERE id = ?').get(producto_id));
   return {
     venta: {
       id: Number(info.lastInsertRowid), producto_id, producto: p.nombre, cantidad, fecha_hora,
-      importe: Math.round(cantidad * p.costo_unitario * 100) / 100,
+      precio_unitario,
+      importe: Math.round(cantidad * precio_unitario * 100) / 100,
     },
     producto: actualizado, // incluye stock nuevo, R y pedir_ya
   };
@@ -68,12 +70,13 @@ function listar({ desde, hasta, producto_id, limite = 50 } = {}) {
 
   const resumen = db.prepare(`
     SELECT COUNT(*) AS transacciones, COALESCE(SUM(v.cantidad), 0) AS unidades,
-           ROUND(COALESCE(SUM(v.cantidad * p.costo_unitario), 0), 2) AS importe
+           ROUND(COALESCE(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 0), 2) AS importe
     FROM ventas v JOIN productos p ON p.id = v.producto_id ${where}`).get(params);
 
   const ventas = db.prepare(`
     SELECT v.id, v.producto_id, p.nombre AS producto, v.cantidad, v.fecha_hora,
-           ROUND(v.cantidad * p.costo_unitario, 2) AS importe
+           COALESCE(v.precio_unitario, p.precio_venta) AS precio_unitario,
+           ROUND(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta), 2) AS importe
     FROM ventas v JOIN productos p ON p.id = v.producto_id ${where}
     ORDER BY v.fecha_hora DESC, v.id DESC
     LIMIT @limite`).all({ ...params, limite: Math.min(Math.max(limite, 1), MAX_HISTORIAL) });

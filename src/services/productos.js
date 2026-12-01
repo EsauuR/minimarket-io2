@@ -13,6 +13,7 @@ function validar(datos, idActual = null) {
   const categoria = String(datos.categoria ?? '').trim();
   const stock = aNumero(datos.stock_actual);
   const c = aNumero(datos.costo_unitario);
+  const precio_venta = aNumero(datos.precio_venta);
   const K = aNumero(datos.costo_pedido);
   const i = aNumero(datos.porcentaje_mantener);
   const L = aNumero(datos.tiempo_entrega_dias);
@@ -34,6 +35,10 @@ function validar(datos, idActual = null) {
     errores.stock_actual = 'Debe ser un número entero mayor o igual a 0.';
   if (!Number.isFinite(c) || c <= 0)
     errores.costo_unitario = 'El costo unitario debe ser mayor a 0.';
+  if (!Number.isFinite(precio_venta))
+    errores.precio_venta = 'El precio de venta es obligatorio y debe ser válido.';
+  else if (Number.isFinite(c) && precio_venta < c)
+    errores.precio_venta = 'El precio de venta debe ser mayor o igual al costo unitario.';
   if (!Number.isFinite(K) || K <= 0)
     errores.costo_pedido = 'El costo por pedido debe ser mayor a 0.';
   if (!Number.isFinite(i) || i <= 0 || i > 100)
@@ -49,6 +54,7 @@ function validar(datos, idActual = null) {
     nombre, categoria,
     stock_actual: stock,
     costo_unitario: c,
+    precio_venta,
     costo_pedido: K,
     porcentaje_mantener: i,
     tiempo_entrega_dias: L,
@@ -75,9 +81,9 @@ function obtenerOFallar(id) {
 function crear(datos) {
   const p = validar(datos);
   const info = db.prepare(`
-    INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, costo_pedido,
+    INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, precio_venta, costo_pedido,
                            porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
-    VALUES (@nombre, @categoria, @stock_actual, @costo_unitario, @costo_pedido,
+    VALUES (@nombre, @categoria, @stock_actual, @costo_unitario, @precio_venta, @costo_pedido,
             @porcentaje_mantener, @tiempo_entrega_dias, @demanda_anual)`).run(p);
   return obtener(Number(info.lastInsertRowid));
 }
@@ -87,7 +93,7 @@ function actualizar(id, datos) {
   const p = validar(datos, id);
   db.prepare(`
     UPDATE productos SET nombre = @nombre, categoria = @categoria, stock_actual = @stock_actual,
-      costo_unitario = @costo_unitario, costo_pedido = @costo_pedido,
+      costo_unitario = @costo_unitario, precio_venta = @precio_venta, costo_pedido = @costo_pedido,
       porcentaje_mantener = @porcentaje_mantener, tiempo_entrega_dias = @tiempo_entrega_dias,
       demanda_anual = @demanda_anual
     WHERE id = @id`).run({ ...p, id });

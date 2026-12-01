@@ -58,7 +58,7 @@ function ventasRecientes() {
   const { hoy } = db.prepare("SELECT date('now', 'localtime') AS hoy").get();
   const filas = db.prepare(`
     SELECT date(v.fecha_hora) AS dia, COUNT(*) AS transacciones, SUM(v.cantidad) AS unidades,
-           ROUND(SUM(v.cantidad * p.costo_unitario), 2) AS importe
+           ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe
     FROM ventas v JOIN productos p ON p.id = v.producto_id
     WHERE date(v.fecha_hora) BETWEEN date(@hoy, '-6 days') AND @hoy
     GROUP BY dia`).all({ hoy });
@@ -85,7 +85,7 @@ function ventasRecientes() {
 function topProductos(limite = 5) {
   return db.prepare(`
     SELECT p.id, p.nombre, p.categoria, SUM(v.cantidad) AS unidades, COUNT(*) AS transacciones,
-           ROUND(SUM(v.cantidad * p.costo_unitario), 2) AS importe
+           ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe
     FROM ventas v JOIN productos p ON p.id = v.producto_id
     WHERE date(v.fecha_hora) >= date('now', 'localtime', '-30 days')
     GROUP BY p.id ORDER BY unidades DESC, importe DESC LIMIT ?`).all(limite);

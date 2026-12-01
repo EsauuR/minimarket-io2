@@ -14,6 +14,7 @@ db.pragma('foreign_keys = ON');
  * Esquema
  *  productos:
  *    costo_unitario       -> c   (Bs por unidad)
+ *    precio_venta         -> precio de venta en Bs por unidad
  *    costo_pedido         -> K   (Bs por pedido)
  *    porcentaje_mantener  -> i   (% anual del costo unitario; H = i/100 * c)
  *    tiempo_entrega_dias  -> L   (días)
@@ -31,6 +32,7 @@ function crearTablas() {
       categoria           TEXT    NOT NULL,
       stock_actual        INTEGER NOT NULL DEFAULT 0 CHECK (stock_actual >= 0),
       costo_unitario      REAL    NOT NULL CHECK (costo_unitario > 0),
+      precio_venta        REAL    NOT NULL CHECK (precio_venta >= costo_unitario),
       costo_pedido        REAL    NOT NULL CHECK (costo_pedido >= 0),
       porcentaje_mantener REAL    NOT NULL CHECK (porcentaje_mantener >= 0),
       tiempo_entrega_dias REAL    NOT NULL CHECK (tiempo_entrega_dias >= 0),
@@ -41,6 +43,7 @@ function crearTablas() {
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
       cantidad    INTEGER NOT NULL CHECK (cantidad > 0),
+      precio_unitario REAL, -- NULL en ventas anteriores a la migración
       fecha_hora  TEXT    NOT NULL  -- 'YYYY-MM-DD HH:MM:SS' hora local
     );
     CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha_hora);
@@ -71,6 +74,19 @@ function crearTablas() {
       expira     INTEGER NOT NULL        -- epoch en milisegundos
     );
   `);
+
+  db.transaction(() => {
+    const columnasProductos = db.prepare('PRAGMA table_info(productos)').all();
+    if (!columnasProductos.some((columna) => columna.name === 'precio_venta')) {
+      db.exec('ALTER TABLE productos ADD COLUMN precio_venta REAL');
+    }
+    db.exec('UPDATE productos SET precio_venta = costo_unitario WHERE precio_venta IS NULL');
+
+    const columnasVentas = db.prepare('PRAGMA table_info(ventas)').all();
+    if (!columnasVentas.some((columna) => columna.name === 'precio_unitario')) {
+      db.exec('ALTER TABLE ventas ADD COLUMN precio_unitario REAL');
+    }
+  })();
 }
 
 module.exports = { db, crearTablas };

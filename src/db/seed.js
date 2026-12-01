@@ -10,17 +10,17 @@
 const { formatearFechaLocal } = require('../fechas');
 
 const PRODUCTOS = [
-  // nombre, categoria, stock, c (Bs), K (Bs/pedido), i (% anual), L (días), d (unid/año)
-  ['Arroz Grano de Oro 1 kg',        'Abarrotes', 120,  9.50, 60, 20, 3, 3600],
-  ['Aceite Fino 900 ml',             'Abarrotes',  22, 13.00, 70, 20, 4, 2400], // R ≈ 26,3 → PEDIR YA
-  ['Azúcar Guabirá 1 kg',            'Abarrotes', 100,  6.50, 50, 18, 3, 3000],
-  ['Fideo Lazzaroni Tallarín 400 g', 'Abarrotes',  90,  5.00, 45, 20, 2, 2800],
-  ['Leche PIL Entera 1 L',           'Lácteos',    10,  6.50, 40, 25, 1, 4300], // R ≈ 11,8 → PEDIR YA
-  ['Harina Famosa 1 kg',             'Abarrotes',  50,  6.00, 45, 18, 3, 1500],
-  ['Huevos (maple de 30)',           'Frescos',    25, 30.00, 55, 30, 2,  700],
-  ['Coca-Cola 2 L',                  'Bebidas',    70, 11.00, 80, 22, 2, 2600],
-  ['Café Copacabana 250 g',          'Abarrotes',   6, 22.00, 50, 15, 5,  500], // R ≈ 6,8 → PEDIR YA
-  ['Detergente Ace 900 g',           'Limpieza',   40, 14.50, 55, 15, 5,  800],
+  // nombre, categoria, stock, c (Bs), precio de venta (Bs), K (Bs/pedido), i (% anual), L (días), d (unid/año)
+  ['Arroz Grano de Oro 1 kg',        'Abarrotes', 120,  9.50, 11.50, 60, 20, 3, 3600],
+  ['Aceite Fino 900 ml',             'Abarrotes',  22, 13.00, 15.50, 70, 20, 4, 2400], // R ≈ 26,3 → PEDIR YA
+  ['Azúcar Guabirá 1 kg',            'Abarrotes', 100,  6.50,  7.50, 50, 18, 3, 3000],
+  ['Fideo Lazzaroni Tallarín 400 g', 'Abarrotes',  90,  5.00,  6.00, 45, 20, 2, 2800],
+  ['Leche PIL Entera 1 L',           'Lácteos',    10,  6.50,  8.00, 40, 25, 1, 4300], // R ≈ 11,8 → PEDIR YA
+  ['Harina Famosa 1 kg',             'Abarrotes',  50,  6.00,  7.00, 45, 18, 3, 1500],
+  ['Huevos (maple de 30)',           'Frescos',    25, 30.00, 36.00, 55, 30, 2,  700],
+  ['Coca-Cola 2 L',                  'Bebidas',    70, 11.00, 13.50, 80, 22, 2, 2600],
+  ['Café Copacabana 250 g',          'Abarrotes',   6, 22.00, 26.00, 50, 15, 5,  500], // R ≈ 6,8 → PEDIR YA
+  ['Detergente Ace 900 g',           'Limpieza',   40, 14.50, 17.50, 55, 15, 5,  800],
 ];
 
 const CONFIG_CAJA = {
@@ -62,9 +62,10 @@ function elegirPonderado(pesos, rand) {
 }
 
 
-function generarVentas(productoIds, demandas, total = 300, dias = 30, seed = 2026) {
+function generarVentas(productoIds, demandas, preciosVenta, total = 300, dias = 30, seed = 2026) {
   const rand = mulberry32(seed);
   const pesosProducto = Object.fromEntries(productoIds.map((id, i) => [id, demandas[i]]));
+  const precioPorProducto = Object.fromEntries(productoIds.map((id, i) => [id, preciosVenta[i]]));
   const ahora = new Date();
   const ventas = [];
 
@@ -75,9 +76,11 @@ function generarVentas(productoIds, demandas, total = 300, dias = 30, seed = 202
     fecha.setDate(ahora.getDate() - diasAtras);
     fecha.setHours(hora, Math.floor(rand() * 60), Math.floor(rand() * 60), 0);
 
+    const producto_id = Number(elegirPonderado(pesosProducto, rand));
     ventas.push({
-      producto_id: Number(elegirPonderado(pesosProducto, rand)),
+      producto_id,
       cantidad: Number(elegirPonderado(CANTIDAD_PESOS, rand)),
+      precio_unitario: precioPorProducto[producto_id],
       fecha_hora: formatearFechaLocal(fecha),
     });
   }
@@ -95,14 +98,14 @@ function sembrarDatos(db, { forzar = false } = {}) {
     `);
 
     const insProd = db.prepare(`
-      INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, costo_pedido,
+      INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, precio_venta, costo_pedido,
                              porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const ids = PRODUCTOS.map((p) => Number(insProd.run(...p).lastInsertRowid));
 
     const insVenta = db.prepare(
-      'INSERT INTO ventas (producto_id, cantidad, fecha_hora) VALUES (@producto_id, @cantidad, @fecha_hora)');
-    for (const v of generarVentas(ids, PRODUCTOS.map((p) => p[7]))) insVenta.run(v);
+      'INSERT INTO ventas (producto_id, cantidad, precio_unitario, fecha_hora) VALUES (@producto_id, @cantidad, @precio_unitario, @fecha_hora)');
+    for (const v of generarVentas(ids, PRODUCTOS.map((p) => p[8]), PRODUCTOS.map((p) => p[4]))) insVenta.run(v);
 
     db.prepare(`
       INSERT INTO config_caja (num_cajas, tiempo_atencion_min, capacidad_maxima,

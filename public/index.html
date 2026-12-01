@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
-  <title>Minimarket IO II</title>
+  <meta name="description" content="Gestión inteligente de inventarios y cajas para tu minimarket" />
+  <title>OptiMarket</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><path d='M9 12h14l-1.5 9h-11z M12 12a4 4 0 0 1 8 0' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/></svg>" />
-  <!-- Aplica el tema antes de pintar para evitar parpadeo -->
   <script>
     (function () {
       var t = null;
@@ -15,23 +15,55 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <!-- Librerías servidas localmente desde node_modules (funciona sin internet) -->
   <link rel="stylesheet" href="/vendor/inter/index.css" />
   <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/landing.css" />
   <script src="/vendor/chart/chart.umd.js"></script>
   <script src="/vendor/katex/katex.min.js"></script>
   <script src="/vendor/lucide/lucide.min.js"></script>
 </head>
 <body>
+  <div class="landing" id="landing">
+    <header class="landing-nav">
+      <a class="landing-brand" href="#/inicio" aria-label="OptiMarket, inicio">
+        <span class="landing-brand-logo"><i data-lucide="store"></i></span>
+        <span><strong>OptiMarket</strong><small>Gestión inteligente de inventarios y cajas para tu minimarket</small></span>
+      </a>
+      <nav class="landing-links" id="landingNavigation" aria-label="Secciones de la página">
+        <a href="#/inicio" data-landing-route="inicio">Inicio</a>
+        <a href="#/inventarios" data-landing-route="inventarios">Inventarios</a>
+        <a href="#/colas" data-landing-route="colas">Colas</a>
+        <a href="#/como-funciona" data-landing-route="como-funciona">Cómo funciona</a>
+        <a href="#/acerca" data-landing-route="acerca">Acerca de</a>
+      </nav>
+      <div class="landing-actions">
+        <button type="button" class="btn-icono landing-theme" data-tema-toggle aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">
+          <i data-lucide="moon" class="solo-claro"></i><i data-lucide="sun" class="solo-oscuro"></i>
+        </button>
+        <button type="button" class="btn btn-primario landing-login" data-show-login>Iniciar sesión</button>
+      </div>
+      <button type="button" class="btn-icono landing-menu-toggle" id="landingMenuToggle" aria-label="Abrir navegación" aria-expanded="false" aria-controls="landingNavigation">
+        <i data-lucide="menu" data-menu-open></i><i data-lucide="x" data-menu-close></i>
+      </button>
+    </header>
+
+    <main class="landing-main" id="landingContent" aria-live="polite"></main>
+    <footer class="landing-footer">
+      <a class="landing-footer-brand" href="#/inicio">OptiMarket</a>
+      <span>Proyecto universitario · Investigación Operativa II</span>
+      <a href="#/inicio">Volver al inicio <i data-lucide="arrow-up"></i></a>
+    </footer>
+  </div>
+
   <!-- ==================== Login ==================== -->
   <div class="login" id="login" hidden>
     <section class="login-marca">
       <div class="brand">
         <div class="brand-logo"><i data-lucide="store"></i></div>
         <div>
-          <div class="brand-title">Minimarket</div>
-          <div class="brand-sub">Investigación Operativa II</div>
+          <div class="brand-title">OptiMarket</div>
+          <div class="brand-sub">Gestión inteligente de inventarios y cajas para tu minimarket</div>
         </div>
       </div>
       <div class="login-hero">
@@ -48,6 +80,7 @@
 
     <section class="login-panel">
       <form class="login-form" id="formLogin" novalidate>
+        <button type="button" class="btn btn-fantasma login-volver" data-show-landing><i data-lucide="arrow-left"></i> Volver</button>
         <h2>Iniciar sesión</h2>
         <p class="sub">Ingresa con tu usuario para acceder al sistema.</p>
         <label class="campo">
@@ -80,8 +113,8 @@
       <div class="brand">
         <div class="brand-logo"><i data-lucide="store"></i></div>
         <div>
-          <div class="brand-title">Minimarket</div>
-          <div class="brand-sub">Investigación Operativa II</div>
+          <div class="brand-title">OptiMarket</div>
+          <div class="brand-sub">Gestión inteligente de inventarios y cajas para tu minimarket</div>
         </div>
       </div>
 
@@ -136,6 +169,7 @@
 
   <script src="js/proyecto.js"></script>
   <script src="js/utils.js"></script>
+  <script src="js/landing.js"></script>
   <script src="js/vistas/inventarios.js"></script>
   <script src="js/vistas/caja.js"></script>
   <script src="js/vistas/colas.js"></script>

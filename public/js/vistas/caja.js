@@ -105,7 +105,7 @@ async function tabPos(panel) {
           <small class="error" data-error="cantidad"></small>
         </label>
 
-        <div class="pos-total"><span>Importe (a costo)</span><strong id="posImporte">—</strong></div>
+        <div class="pos-total"><span>Importe total</span><strong id="posImporte">—</strong></div>
         <button type="submit" class="btn btn-primario btn-grande" id="btnVender">${ico('check')} Registrar venta</button>
         <div id="posAviso"></div>
       </form>
@@ -128,13 +128,13 @@ async function tabPos(panel) {
       <div class="pos-info">
         <div><span>Stock</span><strong>${fmtNum(p.stock_actual)} u</strong></div>
         <div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>
-        <div><span>Costo unitario</span><strong>${fmtBs(p.costo_unitario)}</strong></div>
+        <div><span>Precio de venta</span><strong>${fmtBs(p.precio_venta)}</strong></div>
         <div><span>Estado</span>${badgeEstado(p)}</div>
       </div>` : '';
     $cant.max = p ? p.stock_actual : '';
     const n = Number($cant.value);
     document.getElementById('posImporte').textContent =
-      p && Number.isInteger(n) && n > 0 ? fmtBs(n * p.costo_unitario) : '—';
+      p && Number.isInteger(n) && n > 0 ? fmtBs(n * p.precio_venta) : '—';
   };
 
   $sel.addEventListener('change', () => { limpiarErroresForm(panel); actualizarInfo(); });
@@ -259,7 +259,7 @@ async function cargarHistorial(panel) {
     <div class="grid grid-kpi">
       <div class="card kpi" style="--color:${COLOR.primario}"><span class="kpi-ico">${ico('users')}</span><span class="kpi-label">Transacciones (clientes)</span><span class="kpi-valor">${fmtNum(resumen.transacciones)}</span></div>
       <div class="card kpi" style="--color:${COLOR.morado}"><span class="kpi-ico">${ico('package')}</span><span class="kpi-label">Unidades vendidas</span><span class="kpi-valor">${fmtNum(resumen.unidades)}</span></div>
-      <div class="card kpi" style="--color:var(--warning)"><span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Importe (a costo)</span><span class="kpi-valor">${fmtBs(resumen.importe)}</span></div>
+      <div class="card kpi" style="--color:var(--warning)"><span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Importe (precio de venta)</span><span class="kpi-valor">${fmtBs(resumen.importe)}</span></div>
     </div>
     <div class="card">
       <h2>Ventas</h2>
@@ -269,7 +269,7 @@ async function cargarHistorial(panel) {
       ${ventas.length ? `
       <div class="tabla-wrap">
         <table>
-          <thead><tr><th>#</th><th>Fecha y hora</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Importe (a costo)</th></tr></thead>
+          <thead><tr><th>#</th><th>Fecha y hora</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Importe (precio de venta)</th></tr></thead>
           <tbody>
             ${ventas.map((v) => `<tr>
               <td>${v.id}</td><td>${fmtFechaHora(v.fecha_hora)}</td><td>${esc(v.producto)}</td>

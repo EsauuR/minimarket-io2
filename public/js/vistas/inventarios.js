@@ -78,7 +78,7 @@ async function tabProductos(panel) {
       <div class="card-header">
         <div>
           <h2>Productos</h2>
-          <p class="sub">Haz clic en una fila para ver su análisis EOQ y la curva de costos.</p>
+          <p class="sub">Selecciona una fila: el análisis de abajo se actualizará para ese producto.</p>
         </div>
         <button class="btn btn-primario" id="btnNuevo">${ico('plus')} Nuevo producto</button>
       </div>
@@ -87,6 +87,7 @@ async function tabProductos(panel) {
         <table class="tabla-click">
           <thead><tr>
             <th>Producto</th>
+            <th class="num">Precio de venta</th>
             <th class="num">Stock</th>
             <th class="num">R</th>
             <th>Estado</th>
@@ -100,6 +101,7 @@ async function tabProductos(panel) {
             ${inv.productos.map((p) => `
               <tr data-id="${p.id}" class="${p.id === inv.sel ? 'seleccionada' : ''}">
                 <td><div class="celda-producto">${esc(p.nombre)}<span>${esc(p.categoria)}</span></div></td>
+                <td class="num">${fmtBs(p.precio_venta)}</td>
                 <td class="num">${fmtNum(p.stock_actual)}</td>
                 <td class="num">${fmt(p.eoq.R, 1)}</td>
                 <td>${badgeEstado(p)}</td>
@@ -166,7 +168,7 @@ async function renderDetalle() {
       <div class="card-header">
         <div>
           <h2>Análisis de inventario: ${esc(p.nombre)}</h2>
-          <p class="sub">Modelo EOQ básico (lote económico) · año de 365 días</p>
+          <p class="sub">Detalle de la fila seleccionada. Cambia al elegir otro producto · año de 365 días.</p>
         </div>
         ${badgeEstado(p)}
       </div>
@@ -182,22 +184,25 @@ async function renderDetalle() {
 
     <div class="grid grid-resultados">
       ${resultado('Costo de mantener anual', 'h', `${fmtBs(h)} /u·año`,
-        formula(L`h = i \cdot c`, L`h = ${tex(i / 100)} \times ${tex(c)} = ${texH(h)}`))}
+        formula(L`h = i \cdot c`, L`h = ${tex(i / 100)} \times ${tex(c)} = ${texH(h)}`,
+          'Es lo que cuesta mantener guardada una unidad durante un año.'))}
       ${resultado('Cantidad económica de pedido', 'Q^*', `${fmt(Q, 2)} u`,
         formula(L`Q^* = \sqrt{\dfrac{2dK}{h}}`,
           L`Q^* = \sqrt{\dfrac{2(${tex(d, 0)})(${tex(K)})}{${texH(h)}}} = ${tex(Q)}`,
-          `En la práctica se pedirían ≈ <strong>${fmtNum(Math.round(Q))}</strong> unidades.`), true)}
+          `Es la cantidad sugerida por pedido para equilibrar los costos de pedir y guardar stock. En la práctica: ≈ <strong>${fmtNum(Math.round(Q))}</strong> unidades.`), true)}
       ${resultado('Número de pedidos al año', 'N', `${fmt(N, 2)} pedidos`,
-        formula(L`N = \dfrac{d}{Q^*}`, L`N = \dfrac{${tex(d, 0)}}{${tex(Q)}} = ${tex(N)}`))}
+        formula(L`N = \dfrac{d}{Q^*}`, L`N = \dfrac{${tex(d, 0)}}{${tex(Q)}} = ${tex(N)}`,
+          'Estima cuántas veces habría que hacer un pedido durante el año.'))}
       ${resultado('Tiempo entre pedidos', 'T', `${fmt(T, 1)} días`,
         formula(L`T = \dfrac{Q^*}{d} \cdot 365`,
-          L`T = \dfrac{${tex(Q)}}{${tex(d, 0)}} \times 365 = ${tex(T, 1)}\ \text{días}`))}
+          L`T = \dfrac{${tex(Q)}}{${tex(d, 0)}} \times 365 = ${tex(T, 1)}\ \text{días}`,
+          'Es el intervalo aproximado entre un pedido y el siguiente.'))}
       ${resultado('Punto de reorden', 'R', `${fmt(R, 2)} u`,
         formula(L`R = \dfrac{d}{365} \cdot L`,
           L`R = \dfrac{${tex(d, 0)}}{365} \times ${tex(Lt, 1)} = ${tex(R)}`,
-          p.pedir_ya
+          `${p.pedir_ya
             ? `<span class="texto-peligro">Stock actual (${fmtNum(p.stock_actual)}) ≤ R → <strong>hay que hacer un pedido ahora</strong>.</span>`
-            : `Stock actual (${fmtNum(p.stock_actual)}) &gt; R → todavía no es necesario pedir.`))}
+            : `Stock actual (${fmtNum(p.stock_actual)}) &gt; R → todavía no es necesario pedir.`} R es el nivel de stock en que conviene volver a pedir, considerando el tiempo de entrega.`))}
     </div>
 
     <div class="grid grid-2">
@@ -214,6 +219,7 @@ async function renderDetalle() {
             </tbody>
           </table>
         </div>
+        <p class="formula-nota">El total anual suma lo que se paga por comprar productos, tramitar pedidos y mantener unidades guardadas.</p>
         ${formula(L`CT = d\,c + \dfrac{d}{Q}K + \dfrac{hQ}{2}`,
           L`CT = ${tex(d, 0)}(${tex(c)}) + \dfrac{${tex(d, 0)}}{${tex(Q)}}(${tex(K)}) + \dfrac{${texH(h)}(${tex(Q)})}{2} = ${tex(costos.total)}`,
           'En Q* el costo de pedir es igual al costo de mantener; el costo de compra d·c no depende de Q.')}
@@ -228,9 +234,10 @@ async function renderDetalle() {
           <label class="check"><input type="checkbox" id="chkCompra" ${inv.incluirCompra ? 'checked' : ''}/> Incluir d·c</label>
         </div>
         <div class="chart-box chart-alto"><canvas id="gCurva"></canvas></div>
-        <p class="formula-nota">${inv.incluirCompra
-          ? 'El costo total (eje derecho) incluye el costo de compra d·c, que solo desplaza la curva hacia arriba.'
-          : 'Costo total relevante = costo de pedir + costo de mantener (sin d·c, que es constante).'}</p>
+        <p class="formula-nota">El eje horizontal muestra cuántas unidades se piden (Q) y el vertical el costo anual en Bs. El punto más bajo indica la cantidad de pedido más económica.
+          ${inv.incluirCompra
+            ? 'El costo total del eje derecho también incluye la compra de productos; esa parte es constante y desplaza la curva hacia arriba.'
+            : 'Se muestran los costos de pedir y mantener; la compra se omite porque no cambia al variar Q.'}</p>
       </div>
     </div>`;
 
@@ -337,7 +344,8 @@ const CAMPOS_PRODUCTO = [
   { id: 'categoria', etiqueta: 'Categoría', tipo: 'text', attrs: 'maxlength="50" required list="listaCategorias"' },
   { id: 'stock_actual', etiqueta: 'Stock actual', unidad: 'u', attrs: 'min="0" step="1" required' },
   { id: 'costo_unitario', etiqueta: 'Costo unitario (c)', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
-  { id: 'costo_pedido', etiqueta: 'Costo por pedido (K)', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
+  { id: 'precio_venta', etiqueta: 'Precio de venta', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
+  { id: 'costo_pedido', etiqueta: 'Costo fijo por pedido (K)', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
   { id: 'porcentaje_mantener', etiqueta: 'Porcentaje de mantener (i)', unidad: '%', attrs: 'min="0.01" max="100" step="0.01" required' },
   { id: 'tiempo_entrega_dias', etiqueta: 'Tiempo de entrega (L)', unidad: 'días', attrs: 'min="0" max="365" step="0.5" required' },
   { id: 'demanda_anual', etiqueta: 'Demanda anual (d)', unidad: 'u/año', attrs: 'min="1" step="1" required' },
@@ -364,6 +372,8 @@ function formularioProducto(prod = null) {
                 ${f.unidad ? `<em>${f.unidad}</em>` : ''}
               </div>
               <small class="error" data-error="${f.id}"></small>
+              ${f.id === 'costo_pedido' ? '<small class="ayuda">Costo de tramitar cada pedido al proveedor; no es un precio por unidad.</small>' : ''}
+              ${f.id === 'precio_venta' ? '<small class="texto-peligro" data-aviso-precio hidden>El precio de venta es menor al costo unitario.</small>' : ''}
             </label>`).join('')}
         </div>
         <datalist id="listaCategorias">${categorias.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
@@ -376,6 +386,18 @@ function formularioProducto(prod = null) {
     </form>`);
 
   const form = m.querySelector('form');
+  const precioInput = form.elements.precio_venta;
+  const costoInput = form.elements.costo_unitario;
+  const avisoPrecio = form.querySelector('[data-aviso-precio]');
+  const actualizarAvisoPrecio = () => {
+    const precio = Number(precioInput.value);
+    const costo = Number(costoInput.value);
+    avisoPrecio.hidden = !precioInput.value || !costoInput.value || !Number.isFinite(precio) ||
+      !Number.isFinite(costo) || precio >= costo;
+  };
+  precioInput.addEventListener('input', actualizarAvisoPrecio);
+  costoInput.addEventListener('input', actualizarAvisoPrecio);
+  actualizarAvisoPrecio();
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -484,6 +506,14 @@ async function tabCalculadora(panel) {
       <span>${etq}</span>
       <div class="input-unidad"><input id="c_${id}" type="number" ${attrs} value="${esc(val)}" />${unidad ? `<em>${unidad}</em>` : ''}</div>
       <small class="error" data-error="${id}"></small>
+      <small class="ayuda">${{
+        d: 'Unidades que se espera vender en un año.',
+        K: 'Gasto fijo cada vez que se tramita un pedido al proveedor.',
+        c: 'Costo de compra de una unidad; no es el precio de venta.',
+        i: 'Porcentaje anual del costo unitario que cuesta guardar stock.',
+        p: 'Costo estimado por unidad faltante durante un año.',
+        r: 'Unidades que se reponen o producen en un año; debe superar la demanda.',
+      }[id]}</small>
     </label>`;
 
   panel.innerHTML = `
@@ -647,16 +677,19 @@ async function calcFaltantes() {
     <div class="grid grid-resultados">
       ${resultado('Cantidad óptima a pedir', 'Q^*', `${fmt(r.Q, 2)} u`,
         formula(L`Q^* = \sqrt{\dfrac{2dK}{h}}\sqrt{\dfrac{p+h}{p}}`,
-          L`Q^* = ${raiz}\sqrt{\dfrac{${tex(e.p)}+${texH(h)}}{${tex(e.p)}}} = ${tex(r.Q)}`), true)}
+          L`Q^* = ${raiz}\sqrt{\dfrac{${tex(e.p)}+${texH(h)}}{${tex(e.p)}}} = ${tex(r.Q)}`,
+          'Tamaño sugerido del pedido cuando se aceptan faltantes temporales.'), true)}
       ${resultado('Inventario máximo', 'S^*', `${fmt(r.S, 2)} u`,
         formula(L`S^* = \sqrt{\dfrac{2dK}{h}}\sqrt{\dfrac{p}{p+h}}`,
-          L`S^* = ${raiz}\sqrt{\dfrac{${tex(e.p)}}{${tex(e.p)}+${texH(h)}}} = ${tex(r.S)}`))}
+          L`S^* = ${raiz}\sqrt{\dfrac{${tex(e.p)}}{${tex(e.p)}+${texH(h)}}} = ${tex(r.S)}`,
+          'Mayor cantidad disponible justo después de reponer el pedido.'))}
       ${resultado('Faltante máximo', 'Q^* - S^*', `${fmt(r.faltante, 2)} u`,
-        formula(L`\text{Faltante máx.} = Q^* - S^*`, L`= ${tex(r.Q)} - ${tex(r.S)} = ${tex(r.faltante)}`))}
+        formula(L`\text{Faltante máx.} = Q^* - S^*`, L`= ${tex(r.Q)} - ${tex(r.S)} = ${tex(r.faltante)}`,
+          'Unidades que podrían quedar pendientes mientras llega el siguiente pedido.'))}
       ${resultado('Pedidos y ciclo', 'N,\ T', `${fmt(r.N, 2)} pedidos · ${fmt(r.T, 1)} días`,
         formula(L`N = \dfrac{d}{Q^*},\quad T = \dfrac{Q^*}{d}\cdot 365`,
           L`N = ${tex(r.N)},\quad T = ${tex(r.T, 1)}\ \text{días}`,
-          `Con inventario: ${fmt(r.t_con_inventario, 1)} días (S/d) · con faltante: ${fmt(r.t_con_faltante, 1)} días ((Q−S)/d).`))}
+          `Indica cuántos pedidos hacer al año y cada cuántos días. Con inventario: ${fmt(r.t_con_inventario, 1)} días; con faltante: ${fmt(r.t_con_faltante, 1)} días.`))}
     </div>
     ${tablaCostos([
       ['Costo de compra', L`d\,c`, cs.compra],
@@ -685,16 +718,20 @@ async function calcProduccion() {
     <div class="grid grid-resultados">
       ${resultado('Tamaño óptimo del lote', 'Q^*', `${fmt(r.Q, 2)} u`,
         formula(L`Q^* = \sqrt{\dfrac{2dK}{h\left(1-\frac{d}{r}\right)}}`,
-          L`Q^* = \sqrt{\dfrac{2(${tex(e.d, 0)})(${tex(e.K)})}{${texH(h)}${fac}}} = ${tex(r.Q)}`), true)}
+          L`Q^* = \sqrt{\dfrac{2(${tex(e.d, 0)})(${tex(e.K)})}{${texH(h)}${fac}}} = ${tex(r.Q)}`,
+          'Cantidad a producir o reponer por ciclo cuando el stock llega gradualmente.'), true)}
       ${resultado('Inventario máximo', 'I_{max}', `${fmt(r.Imax, 2)} u`,
         formula(L`I_{max} = Q\left(1-\dfrac{d}{r}\right)`,
-          L`I_{max} = ${tex(r.Q)}${fac} = ${tex(r.Imax)}`))}
+          L`I_{max} = ${tex(r.Q)}${fac} = ${tex(r.Imax)}`,
+          'Máximo stock acumulado: parte del lote se consume mientras se produce o repone.'))}
       ${resultado('Pedidos y ciclo', 'N,\ T', `${fmt(r.N, 2)} lotes · ${fmt(r.T, 1)} días`,
         formula(L`N = \dfrac{d}{Q^*},\quad T = \dfrac{Q^*}{d}\cdot 365`,
-          L`N = ${tex(r.N)},\quad T = ${tex(r.T, 1)}\ \text{días}`))}
+          L`N = ${tex(r.N)},\quad T = ${tex(r.T, 1)}\ \text{días}`,
+          'Resume cuántos lotes se necesitan al año y el intervalo entre ellos.'))}
       ${resultado('Tiempo de producción', 't_p', `${fmt(r.t_produccion, 1)} días`,
         formula(L`t_p = \dfrac{Q^*}{r}\cdot 365`,
-          L`t_p = \dfrac{${tex(r.Q)}}{${tex(e.r, 0)}}\times 365 = ${tex(r.t_produccion, 1)}`))}
+          L`t_p = \dfrac{${tex(r.Q)}}{${tex(e.r, 0)}}\times 365 = ${tex(r.t_produccion, 1)}`,
+          'Días necesarios para producir o reponer un lote completo.'))}
     </div>
     ${tablaCostos([
       ['Costo de compra', L`d\,c`, cs.compra],
@@ -721,6 +758,7 @@ async function calcDescuentos() {
   const etiquetaRango = (f) => `${fmtNum(f.min)} – ${f.max === null ? '∞' : fmtNum(f.max)}`;
 
   cont.innerHTML = `
+    <p class="sub">Cada fila representa un precio por volumen. El sistema compara el costo anual completo y marca con “Mínimo” la alternativa más económica.</p>
     <div class="tabla-wrap">
       <table class="tabla-descuentos">
         <thead><tr>

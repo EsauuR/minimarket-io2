@@ -16,6 +16,13 @@ const DESCRIPCION_MODELO = {
   'M/M/s/K': 'Llegadas Poisson, tiempos exponenciales, <strong>s cajas</strong> y como máximo <strong>K clientes</strong> en el sistema; si está lleno, el cliente se va.',
 };
 
+const EXPLICACION_MODELO = {
+  'M/M/1': 'En palabras sencillas: una caja atiende a todos los clientes que llegan; no hay límite para la fila.',
+  'M/M/s': 'En palabras sencillas: varias cajas comparten una fila; los clientes pasan a la primera caja que se desocupa.',
+  'M/M/1/K': 'En palabras sencillas: hay una caja y espacio limitado; al llenarse, los nuevos clientes no pueden entrar.',
+  'M/M/s/K': 'En palabras sencillas: varias cajas comparten un espacio limitado; al llenarse, los nuevos clientes no pueden entrar.',
+};
+
 const fmtTiempo = (horas) => {
   const m = horas * 60;
   return m < 1 ? `${fmt(m, 2)} min <small>(${fmt(m * 60, 0)} s)</small>` : `${fmt(m, 2)} min`;
@@ -61,12 +68,12 @@ vistas.colas = async function () {
         </div>
       </div>
       <form class="form-grid form-grid-4" id="formColas" novalidate>
-        ${campoColas('lambda', 'Tasa de llegadas λ', 'clientes/h', e.lambda, 'min="0" step="any"')}
-        ${campoColas('tiempo_atencion_min', 'Tiempo medio de atención', 'min', e.tiempo_atencion_min, 'min="0" step="any"', '<span id="notaMu"></span>')}
-        ${campoColas('num_cajas', 'Número de cajas s', 'cajas', e.num_cajas, 'min="1" max="20" step="1"')}
-        ${campoColas('capacidad_maxima', 'Capacidad máxima K', 'clientes', e.capacidad_maxima, 'min="1" step="1" placeholder="∞ (sin límite)"', 'Vacío = sin límite. Incluye a los que se atienden.')}
-        ${campoColas('costo_cajero_hora', 'Costo del cajero C<sub>s</sub>', 'Bs/h', e.costo_cajero_hora, 'min="0" step="any"')}
-        ${campoColas('costo_espera_cliente_hora', 'Costo de espera del cliente C<sub>w</sub>', 'Bs/h', e.costo_espera_cliente_hora, 'min="0" step="any"')}
+        ${campoColas('lambda', 'Tasa de llegadas λ', 'clientes/h', e.lambda, 'min="0" step="any"', 'Cuántos clientes llegan en promedio por hora.')}
+        ${campoColas('tiempo_atencion_min', 'Tiempo medio de atención', 'min', e.tiempo_atencion_min, 'min="0" step="any"', '<span id="notaMu"></span><br>Promedio de minutos que una caja ocupa para atender a un cliente.')}
+        ${campoColas('num_cajas', 'Número de cajas s', 'cajas', e.num_cajas, 'min="1" max="20" step="1"', 'Cajas que atienden en paralelo y comparten la fila.')}
+        ${campoColas('capacidad_maxima', 'Capacidad máxima K', 'clientes', e.capacidad_maxima, 'min="1" step="1" placeholder="∞ (sin límite)"', 'Máximo de clientes en fila y atención. Vacío significa sin límite.')}
+        ${campoColas('costo_cajero_hora', 'Costo del cajero C<sub>s</sub>', 'Bs/h', e.costo_cajero_hora, 'min="0" step="any"', 'Costo por cada caja abierta durante una hora.')}
+        ${campoColas('costo_espera_cliente_hora', 'Costo de espera del cliente C<sub>w</sub>', 'Bs/h', e.costo_espera_cliente_hora, 'min="0" step="any"', 'Valor asignado a una hora de espera de cada cliente.')}
       </form>
     </div>
 
@@ -171,6 +178,7 @@ async function calcularColas() {
       <div>
         <div class="kpi-label">Modelo detectado automáticamente</div>
         <p>${DESCRIPCION_MODELO[a.modelo]}</p>
+        <p class="formula-nota">${EXPLICACION_MODELO[a.modelo]}</p>
         <p class="formula-nota">Notación de Kendall A/B/s/K: llegadas Markovianas / servicio Markoviano / ${e.s} caja${e.s > 1 ? 's' : ''}${e.K !== null ? ` / capacidad K = ${e.K}` : ' / capacidad infinita'}.</p>
       </div>
     </div>
@@ -199,12 +207,14 @@ async function calcularColas() {
           ${e.K !== null ? `<span><i style="background:${COLOR.peligro}"></i>Sistema lleno (n = K)</span>` : ''}
         </div>
         ${formulaPn(e, a)}
+        <p class="formula-nota">Cada barra muestra la posibilidad de tener esa cantidad de clientes dentro del local. Las barras verdes son clientes en atención; las azules indican que hay fila${e.K !== null ? '; la roja señala que el sistema está lleno.' : '.'}</p>
       </div>
       <div class="card">
         <h2>Tabla de P<sub>n</sub></h2>
         <p class="sub">${a.distribucion.resto > 0
           ? `Se muestran los valores hasta acumular el ${fmt((1 - a.distribucion.resto) * 100, 1)} %; P(n &gt; ${a.distribucion.lista.at(-1).n}) = ${fmt(a.distribucion.resto, 4)}.`
           : `n = 0 … ${e.K}. La suma de todas las P<sub>n</sub> es 1.`}</p>
+        <p class="formula-nota">n es el número de clientes en el local; P<sub>n</sub> es la probabilidad de observar exactamente n. “Acumulada” suma las probabilidades hasta esa fila.</p>
         <div class="tabla-wrap tabla-scroll">
           <table>
             <thead><tr><th class="num">n</th><th class="num">P<sub>n</sub></th><th class="num">Acumulada</th><th>Situación</th></tr></thead>
@@ -235,7 +245,7 @@ function tarjetasColas(e, a) {
     formula(unaCaja ? L`\rho = \dfrac{\lambda}{\mu}` : L`\rho = \dfrac{\lambda}{s\,\mu}`,
       unaCaja ? L`\rho = \dfrac{${tl}}{${tm}} = ${tex(a.rho, 4)}` : L`\rho = \dfrac{${tl}}{${s} \times ${tm}} = ${tex(a.rho, 4)}`,
       conK ? `Con capacidad limitada ρ puede ser ≥ 1. Utilización real de las cajas: <strong>${fmt(a.utilizacion * 100, 2)} %</strong> (λ̄ / sμ).`
-        : 'Proporción del tiempo que cada caja está ocupada.')));
+      : 'Indica qué tan ocupadas están las cajas: cerca de 100 % queda poca capacidad libre para absorber aumentos de llegadas.')));
 
   // P0
   const P0f = {
@@ -249,7 +259,7 @@ function tarjetasColas(e, a) {
       L`P_0 = ${tex(a.P0, 4)}`],
   }[m];
   tarjetas.push(resultado('Probabilidad de sistema vacío', L`P_0`, `${fmt(a.P0 * 100, 2)} %`,
-    formula(P0f[0], P0f[1], m === 'M/M/s/K' ? 'Se obtiene normalizando para que ΣP<sub>n</sub> = 1.' : '')));
+    formula(P0f[0], P0f[1], 'Probabilidad de que no haya ningún cliente esperando ni siendo atendido.')));
 
   // Lq
   const Lqf = {
@@ -259,7 +269,8 @@ function tarjetasColas(e, a) {
     'M/M/1/K': [L`L_q = L - (1 - P_0)`, L`L_q = ${tex(a.L, 4)} - (1 - ${tex(a.P0, 4)}) = ${tex(a.Lq, 4)}`],
     'M/M/s/K': [L`L_q = \sum_{n=s+1}^{K}(n-s)\,P_n`, L`L_q = ${tex(a.Lq, 4)}`],
   }[m];
-  tarjetas.push(resultado('Clientes en la fila', L`L_q`, `${fmt(a.Lq, 3)} clientes`, formula(...Lqf)));
+  tarjetas.push(resultado('Clientes en la fila', L`L_q`, `${fmt(a.Lq, 3)} clientes`,
+    formula(Lqf[0], Lqf[1], 'Promedio de clientes que esperan; no incluye a quienes ya están siendo atendidos.')));
 
   // L
   const Lf = {
@@ -270,7 +281,8 @@ function tarjetasColas(e, a) {
       : [L`L = \dfrac{\rho}{1-\rho} - \dfrac{(K+1)\,\rho^{K+1}}{1-\rho^{K+1}}`, L`L = ${tex(a.L, 4)}`],
     'M/M/s/K': [L`L = \sum_{n=0}^{K} n\,P_n`, L`L = ${tex(a.L, 4)}`],
   }[m];
-  tarjetas.push(resultado('Clientes en el sistema', L`L`, `${fmt(a.L, 3)} clientes`, formula(...Lf)));
+  tarjetas.push(resultado('Clientes en el sistema', L`L`, `${fmt(a.L, 3)} clientes`,
+    formula(Lf[0], Lf[1], 'Promedio de clientes en total: tanto en fila como en las cajas.')));
 
   // Wq y W
   const h = (x) => L`${tex(x, 5)}\ \text{h} = ${tex(x * 60, 2)}\ \text{min}`;
@@ -278,29 +290,32 @@ function tarjetasColas(e, a) {
     'M/M/1': [L`W_q = \dfrac{\lambda}{\mu(\mu-\lambda)}`, L`W_q = \dfrac{${tl}}{${tm}(${tm}-${tl})} = ${h(a.Wq)}`],
     'M/M/s': [L`W_q = \dfrac{L_q}{\lambda}`, L`W_q = \dfrac{${tex(a.Lq, 4)}}{${tl}} = ${h(a.Wq)}`],
   }[m] || [L`W_q = \dfrac{L_q}{\bar\lambda}`, L`W_q = \dfrac{${tex(a.Lq, 4)}}{${tex(a.lambda_efectiva, 3)}} = ${h(a.Wq)}`];
-  tarjetas.push(resultado('Tiempo de espera en la fila', L`W_q`, fmtTiempo(a.Wq), formula(...Wqf), true));
+  tarjetas.push(resultado('Tiempo de espera en la fila', L`W_q`, fmtTiempo(a.Wq),
+    formula(Wqf[0], Wqf[1], 'Tiempo promedio que una persona espera antes de empezar a ser atendida.'), true));
 
   const Wf = {
     'M/M/1': [L`W = \dfrac{1}{\mu-\lambda}`, L`W = \dfrac{1}{${tm}-${tl}} = ${h(a.W)}`],
     'M/M/s': [L`W = W_q + \dfrac{1}{\mu}`, L`W = ${tex(a.Wq, 5)} + \dfrac{1}{${tm}} = ${h(a.W)}`],
   }[m] || [L`W = \dfrac{L}{\bar\lambda}`, L`W = \dfrac{${tex(a.L, 4)}}{${tex(a.lambda_efectiva, 3)}} = ${h(a.W)}`];
-  tarjetas.push(resultado('Tiempo total en el sistema', L`W`, fmtTiempo(a.W), formula(...Wf)));
+  tarjetas.push(resultado('Tiempo total en el sistema', L`W`, fmtTiempo(a.W),
+    formula(Wf[0], Wf[1], 'Tiempo promedio desde que llega el cliente hasta que termina su atención.')));
 
   // Extras
   if (conK) {
     tarjetas.push(resultado('Tasa efectiva de llegadas', L`\bar\lambda`, `${fmt(a.lambda_efectiva, 3)} clientes/h`,
       formula(L`\bar\lambda = \lambda\,(1 - P_K)`, L`\bar\lambda = ${tl}\,(1 - ${tex(a.PK, 4)}) = ${tex(a.lambda_efectiva, 3)}`,
-        `Se pierden <strong>${fmt(a.perdidos_hora, 3)} clientes/h</strong> porque encuentran el sistema lleno.`)));
+        `Es la cantidad de clientes que sí logra entrar por hora. Se pierden <strong>${fmt(a.perdidos_hora, 3)} clientes/h</strong> porque encuentran el sistema lleno.`)));
     tarjetas.push(resultado('Probabilidad de sistema lleno', L`P_K`, `${fmt(a.PK * 100, 2)} %`,
-      formula(L`P_K = P_{${K}}`, null, 'Proporción de clientes que llegan y se van sin comprar.')));
+      formula(L`P_K = P_{${K}}`, null, 'Probabilidad de que el sistema esté lleno. Si llega alguien en ese momento, no puede ingresar.')));
   } else if (!unaCaja) {
     tarjetas.push(resultado('Probabilidad de tener que esperar', L`P_w`, `${fmt(a.prob_esperar * 100, 2)} %`,
-      formula(L`P_w = \dfrac{P_0\,(\lambda/\mu)^s}{s!\,(1-\rho)}`, L`P_w = ${tex(a.prob_esperar, 4)}`, 'Fórmula de Erlang C: probabilidad de que todas las cajas estén ocupadas.')));
+      formula(L`P_w = \dfrac{P_0\,(\lambda/\mu)^s}{s!\,(1-\rho)}`, L`P_w = ${tex(a.prob_esperar, 4)}`, 'Probabilidad de que un cliente encuentre todas las cajas ocupadas y tenga que esperar.')));
   }
 
   tarjetas.push(resultado('Costo total por hora', L`CT`, `${fmtBs(a.costo.total)} /h`,
     formula(L`CT = s\,C_s + L\,C_w`,
-      L`CT = ${s}(${tex(e.cs)}) + ${tex(a.L, 3)}(${tex(e.cw)}) = ${tex(a.costo.total)}`)));
+      L`CT = ${s}(${tex(e.cs)}) + ${tex(a.L, 3)}(${tex(e.cw)}) = ${tex(a.costo.total)}`,
+      'Suma el costo de tener cajas abiertas y el costo estimado de los clientes que esperan o reciben atención.')));
 
   return tarjetas.join('');
 }
@@ -309,11 +324,13 @@ function fact(n) { let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; }
 
 function formulaPn(e, a) {
   const m = a.modelo;
-  if (m === 'M/M/1') return formula(L`P_n = (1-\rho)\,\rho^n`);
-  if (m === 'M/M/1/K') return formula(L`P_n = P_0\,\rho^n,\quad n = 0,\dots,K`);
+  const nota = 'Esta expresión calcula la probabilidad de encontrar exactamente n clientes en el sistema.';
+  if (m === 'M/M/1') return formula(L`P_n = (1-\rho)\,\rho^n`, null, nota);
+  if (m === 'M/M/1/K') return formula(L`P_n = P_0\,\rho^n,\quad n = 0,\dots,K`, null, nota);
   return formula(m === 'M/M/s'
     ? L`P_n = \begin{cases} \dfrac{(\lambda/\mu)^n}{n!}P_0 & n \le s \\[6pt] \dfrac{(\lambda/\mu)^n}{s!\,s^{\,n-s}}P_0 & n > s \end{cases}`
-    : L`P_n = \begin{cases} \dfrac{(\lambda/\mu)^n}{n!}P_0 & n \le s \\[6pt] \dfrac{(\lambda/\mu)^n}{s!\,s^{\,n-s}}P_0 & s < n \le K \end{cases}`);
+    : L`P_n = \begin{cases} \dfrac{(\lambda/\mu)^n}{n!}P_0 & n \le s \\[6pt] \dfrac{(\lambda/\mu)^n}{s!\,s^{\,n-s}}P_0 & s < n \le K \end{cases}`,
+  null, nota);
 }
 
 function situacion(n, s, K) {
@@ -385,6 +402,7 @@ function tarjetaOptimizacion(e, o) {
     <div class="card seccion">
       <h2>Optimización del número de cajas</h2>
       <p class="sub">Mismo λ = ${fmt(e.lambda, 3)} clientes/h, μ = ${fmt(e.mu, 2)} clientes/h${conK ? ` y K = ${e.K}` : ''}; se varía s de 1 a ${o.s_max}.</p>
+      <p class="formula-nota">Compara cuántos clientes y cuánto tiempo de espera habría con distintas cantidades de cajas. “Óptimo” marca la opción con menor costo total por hora; “Actual” indica la configuración seleccionada.</p>
       <div class="tabla-wrap">
         <table>
           <thead><tr>
@@ -418,7 +436,11 @@ function tarjetaOptimizacion(e, o) {
       </div>
       ${recomendacion}
       <div class="grid grid-2 grid-costos seccion">
-        <div class="chart-box"><canvas id="gCostos"></canvas></div>
+        <div>
+          <h3>Costo por cantidad de cajas</h3>
+          <p class="formula-nota">Cada barra suma el costo del personal (naranja) y el costo estimado de espera (verde o azul). La barra más baja representa el menor costo total.</p>
+          <div class="chart-box"><canvas id="gCostos"></canvas></div>
+        </div>
         ${formula(L`CT(s) = s\,C_s + L(s)\,C_w`, L`C_s = ${tex(e.cs)}\ \tfrac{\text{Bs}}{\text{h}},\quad C_w = ${tex(e.cw)}\ \tfrac{\text{Bs}}{\text{h}}`,
           'Más cajas aumentan el costo de personal pero reducen el número de clientes en el sistema (L) y su costo de espera. El óptimo equilibra ambos.')}
       </div>
@@ -498,6 +520,7 @@ function iniciarSimulacion(card) {
       <span><i style="background:var(--sim-sale)"></i>Atendido (sale)</span>
       <span><i style="background:${COLOR.peligro}"></i>Rechazado (sistema lleno)</span>
     </div>
+    <p class="formula-nota">La animación representa clientes que llegan, esperan en la fila y pasan a una caja libre. Si hay límite K y está lleno, una nueva llegada se rechaza; la velocidad solo acelera o ralentiza la demostración.</p>
     <p class="formula-nota">Los promedios observados se acercan a los valores teóricos (L<sub>q</sub>, L, W<sub>q</sub>) a medida que avanza la simulación.</p>`;
 
   sim.canvas = document.getElementById('simCanvas');

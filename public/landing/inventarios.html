@@ -1,0 +1,70 @@
+<!-- ================= INVENTARIOS ================= -->
+      <section class="landing-section landing-modules" id="inventarios" data-landing-view="inventarios" hidden>
+        <div class="landing-section-heading">
+          <span class="landing-eyebrow">01 · Planifica</span>
+          <h2>Inventarios bajo control</h2>
+          <p>Evita tanto el exceso de productos inmovilizados como los quiebres de stock: calcula cuánto pedir y cuándo reponer según la demanda.</p>
+        </div>
+        <div class="landing-module-card">
+          <div class="landing-module-icon"><i data-lucide="package-search"></i></div>
+          <div>
+            <h3>Inventarios y modelos EOQ</h3>
+            <p>Consulta stock, punto de reorden y alertas de productos por reabastecer. La demanda de ventas alimenta el cálculo de la cantidad económica de pedido (EOQ) y permite comparar políticas de reposición.</p>
+            <ul>
+              <li><i data-lucide="check"></i> Detecta cuándo el stock alcanza el punto de reorden.</li>
+              <li><i data-lucide="check"></i> Compara cantidades de pedido, costos y descuentos por volumen.</li>
+              <li><i data-lucide="check"></i> Explora variantes con faltantes planeados y producción gradual.</li>
+            </ul>
+          </div>
+          <span class="landing-module-tag">Teoría de inventarios</span>
+        </div>
+        <div class="landing-models">
+          <article class="landing-model">
+            <span class="landing-model-kicker">Lote económico</span>
+            <h3>EOQ básico</h3>
+            <p>Minimiza los costos anuales de ordenar y mantener inventario.</p>
+            <div class="landing-equation"><span>Pedido óptimo</span><div class="tex" data-tex="Q^* = \sqrt{\frac{2dK}{h}}, \qquad h = i\,c"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Faltantes planeados</span>
+            <h3>EOQ con faltantes</h3>
+            <p>Equilibra el costo de mantener productos con el costo de atender faltantes acumulados.</p>
+            <div class="landing-equation"><span>Lote óptimo</span><div class="tex" data-tex="Q^* = \sqrt{\frac{2dK}{h}\,\frac{p+h}{p}}"></div></div>
+            <div class="landing-equation"><span>Inventario máximo</span><div class="tex" data-tex="S^* = Q^*\,\frac{p}{p+h}"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Producción gradual</span>
+            <h3>Reposición durante el consumo</h3>
+            <p>Modela lotes que llegan gradualmente mientras el minimarket sigue vendiendo (r &gt; d).</p>
+            <div class="landing-equation"><span>Lote óptimo</span><div class="tex" data-tex="Q^* = \sqrt{\frac{2dK}{h\left(1-\frac{d}{r}\right)}}"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Reposición</span>
+            <h3>Punto de reorden</h3>
+            <p>Considera la demanda diaria y el tiempo de entrega del proveedor.</p>
+            <div class="landing-equation"><span>Nivel de reposición</span><div class="tex" data-tex="R = \frac{d}{365}\,L"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Comparación de costos</span>
+            <h3>Descuentos por cantidad</h3>
+            <p>Compara los precios por rango junto con los costos de ordenar y mantener.</p>
+            <div class="landing-equation"><span>Costo anual por rango</span><div class="tex" data-tex="CT_j = d\,c_j + \frac{dK}{Q_j} + \frac{i\,c_j\,Q_j}{2}"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Stock de seguridad</span>
+            <h3>Inventario de reserva</h3>
+            <p>Cubre la variabilidad de la demanda durante el tiempo de entrega del proveedor.</p>
+            <div class="landing-equation"><span>Stock de seguridad</span><div class="tex" data-tex="SS = z\,\sigma_d\sqrt{L}"></div></div>
+          </article>
+        </div>
+        <p class="landing-model-note"><i data-lucide="info"></i> d: demanda anual · K: costo por pedido · h: costo anual de mantener una unidad · L: tiempo de entrega.</p>
+        <aside class="landing-example">
+          <span class="landing-example-icon"><i data-lucide="calculator"></i></span>
+          <div>
+            <span class="landing-model-kicker">Ejemplo sencillo · EOQ básico</span>
+            <h3>¿Cuánto conviene pedir?</h3>
+            <p>Con demanda anual de 600 unidades, costo por pedido de Bs 60 y costo de mantener de Bs 20 por unidad al año, el lote económico es de 60 unidades: 10 pedidos al año.</p>
+            <div class="tex" data-tex="Q^* = \sqrt{\frac{2(600)(60)}{20}} = 60\ \text{unidades}"></div>
+          </div>
+        </aside>
+      </section>

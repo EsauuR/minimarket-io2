@@ -1,0 +1,67 @@
+<!-- ================= COLAS ================= -->
+      <section class="landing-section landing-modules landing-modules-tinted" id="colas" data-landing-view="colas" hidden>
+        <div class="landing-section-heading">
+          <span class="landing-eyebrow">02 · Atiende</span>
+          <h2>Colas pensadas para tus clientes</h2>
+          <p>Estima esperas y capacidad de atención usando llegadas por hora y tiempos de servicio en caja.</p>
+        </div>
+        <div class="landing-module-card">
+          <div class="landing-module-icon landing-module-icon-green"><i data-lucide="users-round"></i></div>
+          <div>
+            <h3>Teoría de colas y cajas</h3>
+            <p>Las ventas registradas permiten estimar la tasa de llegadas λ. Configura el tiempo de servicio, el número de cajas y la capacidad del sistema para comparar modelos y observar su comportamiento en una simulación.</p>
+            <ul>
+              <li><i data-lucide="check"></i> Usa la hora pico estimada desde las ventas registradas.</li>
+              <li><i data-lucide="check"></i> Compara una caja o varias cajas atendiendo una fila común.</li>
+              <li><i data-lucide="check"></i> Considera capacidad limitada y clientes que se retiran si el sistema se llena.</li>
+            </ul>
+          </div>
+          <span class="landing-module-tag landing-module-tag-green">Teoría de colas</span>
+        </div>
+        <div class="landing-models">
+          <article class="landing-model">
+            <span class="landing-model-kicker">Una caja</span>
+            <h3>Modelo M/M/1</h3>
+            <p>Una caja, llegadas Poisson y servicio exponencial. Es estable cuando λ &lt; μ.</p>
+            <div class="landing-equation"><span>Utilización y espera en fila</span><div class="tex" data-tex="\rho = \frac{\lambda}{\mu}, \qquad W_q = \frac{\lambda}{\mu(\mu-\lambda)}"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Varias cajas</span>
+            <h3>Modelo M/M/s</h3>
+            <p>s cajas en paralelo comparten una fila. La estabilidad requiere λ &lt; sμ.</p>
+            <div class="landing-equation"><span>Utilización del sistema</span><div class="tex" data-tex="\rho = \frac{\lambda}{s\mu}"></div></div>
+            <div class="landing-equation"><span>Tiempo de espera</span><div class="tex" data-tex="W_q = \frac{L_q}{\lambda}"></div></div>
+          </article>
+          <article class="landing-model">
+            <span class="landing-model-kicker">Capacidad limitada</span>
+            <h3>Modelos M/M/1/K y M/M/s/K</h3>
+            <p>El sistema admite hasta K clientes; cuando está lleno, las nuevas llegadas no ingresan.</p>
+            <div class="landing-equation"><span>Tasa efectiva de llegadas</span><div class="tex" data-tex="\bar{\lambda} = \lambda(1-P_K)"></div></div>
+            <div class="landing-equation"><span>Tiempo promedio en cola</span><div class="tex" data-tex="W_q = \frac{L_q}{\bar{\lambda}}"></div></div>
+          </article>
+        </div>
+        <p class="landing-model-note"><i data-lucide="info"></i> λ: llegadas por hora · μ: atención por caja y hora · s: número de cajas · K: capacidad máxima.</p>
+        <div class="landing-queue-details">
+          <article class="landing-queue-card">
+            <div class="landing-queue-card-heading">
+              <span class="landing-module-icon landing-module-icon-green"><i data-lucide="activity"></i></span>
+              <div><span class="landing-model-kicker">Indicadores del sistema</span><h3>Medir utilización y espera</h3></div>
+            </div>
+            <div class="landing-metric-list">
+              <div><strong>ρ · Utilización</strong><span>Proporción de capacidad ocupada; ayuda a identificar sistemas inestables o saturados.</span></div>
+              <div><strong>Lq · Longitud de cola</strong><span>Número promedio de clientes que esperan, sin contar a quienes están siendo atendidos.</span></div>
+              <div><strong>Wq · Tiempo de espera</strong><span>Tiempo promedio que un cliente pasa en la fila antes de entrar a caja.</span></div>
+              <div><strong>P₀ y Pₖ</strong><span>Probabilidad de sistema vacío y, con capacidad K, probabilidad de que esté lleno.</span></div>
+            </div>
+          </article>
+          <article class="landing-queue-card landing-cashiers-card">
+            <div class="landing-queue-card-heading">
+              <span class="landing-module-icon"><i data-lucide="scale"></i></span>
+              <div><span class="landing-model-kicker">Decisión de capacidad</span><h3>¿Cuántas cajas conviene abrir?</h3></div>
+            </div>
+            <p>Se comparan configuraciones estables de s cajas. El sistema considera el costo de los cajeros y el costo asociado a clientes dentro del sistema, y recomienda la alternativa de menor costo total por hora.</p>
+            <div class="landing-equation"><span>Costo por configuración</span><div class="tex" data-tex="CT(s) = s\,C_s + L(s)\,C_w"></div></div>
+            <p class="landing-queue-note">C<sub>s</sub>: costo por cajero · C<sub>w</sub>: costo de espera · L(s): clientes promedio en el sistema.</p>
+          </article>
+        </div>
+      </section>
