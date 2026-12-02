@@ -6,7 +6,7 @@
  */
 const { db } = require('../db/database');
 const { ErrorValidacion, ErrorNoEncontrado } = require('../errores');
-const { formatearFechaLocal, esFechaISO } = require('../fechas');
+const { formatearFechaLocal, esFechaISO, contarDiaSemana } = require('../fechas');
 const { eoqBasico, analizarProducto, DIAS_ANIO } = require('./inventarios');
 
 const MAX_HISTORIAL = 500;
@@ -159,17 +159,38 @@ function actualizarDemanda({ ids = null, dias } = {}) {
 }
 
 // ---------- Tasa de llegadas λ por hora ----------
+function leerDiaSemana(dia) {
+  if (dia === undefined || dia === null || dia === '') return null;
+  const n = Number(dia);
+  if (!Number.isInteger(n) || n < 0 || n > 6) {
+    throw new ErrorValidacion({ dia: 'El día de la semana debe ser un entero de 0 (domingo) a 6 (sábado).' });
+  }
+  return n;
+}
+
 /**
  * Cada venta = un cliente.
  * λ_h = (clientes que llegaron en la franja h durante el período) / (días del período)   [clientes/hora]
+ *
+ * Con `dia` (0 = domingo … 6 = sábado) solo se cuentan las ventas de ese día de la semana
+ * y se divide entre las veces que ese día aparece en el período:
+ * λ_{d,h} = (clientes del día d en la franja h) / (número de días d en el período).
  */
-function llegadasPorHora(diasParam) {
+function llegadasPorHora(diasParam, diaParam) {
   const dias = leerDias(diasParam);
+  const dia = leerDiaSemana(diaParam);
   const per = periodo(dias);
-  const conteo = db.prepare(`
-    SELECT CAST(strftime('%H', v.fecha_hora) AS INTEGER) AS hora, COUNT(*) AS clientes
-    FROM ventas v WHERE ${FILTRO_PERIODO}
-    GROUP BY hora ORDER BY hora`).all(per);
+  const conteo = dia === null
+    ? db.prepare(`
+      SELECT CAST(strftime('%H', v.fecha_hora) AS INTEGER) AS hora, COUNT(*) AS clientes
+      FROM ventas v WHERE ${FILTRO_PERIODO}
+      GROUP BY hora ORDER BY hora`).all(per)
+    : db.prepare(`
+      SELECT CAST(strftime('%H', v.fecha_hora) AS INTEGER) AS hora, COUNT(*) AS clientes
+      FROM ventas v WHERE ${FILTRO_PERIODO} AND CAST(strftime('%w', v.fecha_hora) AS INTEGER) = @dia
+      GROUP BY hora ORDER BY hora`).all({ ...per, dia });
+  // Días que se observaron: todo el período, o solo las veces que aparece ese día de la semana
+  const observados = dia === null ? dias : contarDiaSemana(per.desde, per.hasta, dia);
 
   const mapa = Object.fromEntries(conteo.map((r) => [r.hora, r.clientes]));
   const horasConDatos = conteo.map((r) => r.hora);
@@ -180,7 +201,7 @@ function llegadasPorHora(diasParam) {
   const porHora = [];
   for (let h = desdeH; h <= hastaH; h++) {
     const clientes = mapa[h] || 0;
-    porHora.push({ hora: h, clientes, lambda: clientes / dias });
+    porHora.push({ hora: h, clientes, lambda: observados ? clientes / observados : 0 });
   }
 
   const total = porHora.reduce((s, r) => s + r.clientes, 0);
@@ -189,8 +210,10 @@ function llegadasPorHora(diasParam) {
 
   return {
     dias, ...per, porHora, pico,
+    dia_semana: dia,
+    dias_observados: observados,
     total_clientes: total,
-    lambda_promedio: total / (dias * horasAtencion), // promedio sobre el horario de atención
+    lambda_promedio: observados ? total / (observados * horasAtencion) : 0, // promedio sobre el horario de atención
     horas_atencion: horasAtencion,
   };
 }

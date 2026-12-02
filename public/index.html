@@ -13,6 +13,10 @@
       try { t = localStorage.getItem('tema'); } catch (e) {}
       if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
+      // Modo simple (predeterminado) o académico
+      var m = null;
+      try { m = localStorage.getItem('modo'); } catch (e) {}
+      document.documentElement.setAttribute('data-modo', m === 'academico' ? 'academico' : 'simple');
     })();
   </script>
   <!-- Librerías servidas localmente desde node_modules (funciona sin internet) -->
@@ -87,11 +91,11 @@
 
       <nav class="nav" aria-label="Navegación principal">
         <span class="nav-grupo">General</span>
-        <a href="#/dashboard" data-ruta="dashboard"><i data-lucide="layout-dashboard"></i>Dashboard</a>
-        <span class="nav-grupo">Modelos</span>
-        <a href="#/inventarios" data-ruta="inventarios"><i data-lucide="package"></i>Inventarios</a>
+        <a href="#/dashboard" data-ruta="dashboard"><i data-lucide="layout-dashboard"></i><span class="solo-simple">Inicio</span><span class="solo-academico">Dashboard</span></a>
+        <span class="nav-grupo"><span class="solo-simple">Mi negocio</span><span class="solo-academico">Modelos</span></span>
+        <a href="#/inventarios" data-ruta="inventarios"><i data-lucide="package"></i><span class="solo-simple">Inventario</span><span class="solo-academico">Inventarios</span></a>
         <a href="#/caja" data-ruta="caja"><i data-lucide="shopping-cart"></i>Caja / Ventas</a>
-        <a href="#/colas" data-ruta="colas"><i data-lucide="users"></i>Colas</a>
+        <a href="#/colas" data-ruta="colas"><i data-lucide="users"></i><span class="solo-simple">Atención en caja</span><span class="solo-academico">Colas</span></a>
         <span class="nav-grupo">Proyecto</span>
         <a href="#/acerca" data-ruta="acerca"><i data-lucide="graduation-cap"></i>Acerca del proyecto</a>
       </nav>
@@ -110,6 +114,14 @@
           <h1 id="tituloPagina">Dashboard</h1>
           <span class="topbar-fecha" id="fechaHoy"></span>
         </div>
+        <div class="modo-switch" id="modoSwitch" role="group" aria-label="Nivel de detalle">
+          <button type="button" data-modo-set="simple" aria-pressed="true" title="Frases claras, sin fórmulas">
+            <i data-lucide="smile"></i><span><span class="modo-pre">Modo </span>simple</span>
+          </button>
+          <button type="button" data-modo-set="academico" aria-pressed="false" title="Fórmulas, símbolos y tablas completas">
+            <i data-lucide="graduation-cap"></i><span><span class="modo-pre">Modo </span>académico</span>
+          </button>
+        </div>
         <button class="btn-icono" data-tema-toggle aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">
           <i data-lucide="moon" class="solo-claro"></i><i data-lucide="sun" class="solo-oscuro"></i>
         </button>
@@ -120,6 +132,7 @@
             <i data-lucide="chevron-down"></i>
           </button>
           <div class="desplegable" id="menuUsuario" role="menu" hidden>
+            <button role="menuitem" id="btnTutorial"><i data-lucide="compass"></i> Ver tutorial</button>
             <button role="menuitem" id="btnCambiarClave"><i data-lucide="key-round"></i> Cambiar contraseña</button>
             <button role="menuitem" id="btnSalir" class="peligro"><i data-lucide="log-out"></i> Cerrar sesión</button>
           </div>
@@ -141,6 +154,7 @@
   <script src="js/vistas/colas.js"></script>
   <script src="js/vistas/dashboard.js"></script>
   <script src="js/vistas/acerca.js"></script>
+  <script src="js/tour.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

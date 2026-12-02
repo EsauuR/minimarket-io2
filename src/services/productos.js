@@ -94,6 +94,17 @@ function actualizar(id, datos) {
   return obtener(id);
 }
 
+/** Registra un pedido recibido: suma la cantidad al stock actual. */
+function reponer(id, datos) {
+  obtenerOFallar(id);
+  const cantidad = aNumero(datos.cantidad);
+  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 1000000) {
+    throw new ErrorValidacion({ cantidad: 'Ingresa un número entero entre 1 y 1 000 000.' });
+  }
+  db.prepare('UPDATE productos SET stock_actual = stock_actual + ? WHERE id = ?').run(cantidad, id);
+  return obtener(id);
+}
+
 /** Elimina el producto y (por ON DELETE CASCADE) sus ventas. */
 function eliminar(id) {
   const p = obtenerOFallar(id);
@@ -101,4 +112,4 @@ function eliminar(id) {
   return { eliminado: p.id, ventas_eliminadas: p.total_ventas };
 }
 
-module.exports = { listar, obtenerOFallar, crear, actualizar, eliminar };
+module.exports = { listar, obtenerOFallar, crear, actualizar, reponer, eliminar };

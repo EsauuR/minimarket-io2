@@ -22,7 +22,7 @@ router.post('/demanda/actualizar', (req, res) => {
   res.json(ventas.actualizarDemanda({ ids: Array.isArray(ids) ? ids : null, dias }));
 });
 
-// Tasa de llegadas λ por hora: ?dias=30
-router.get('/llegadas', (req, res) => res.json(ventas.llegadasPorHora(req.query.dias)));
+// Tasa de llegadas λ por hora: ?dias=30 · opcional &dia=0..6 (0 = domingo) para un día de la semana
+router.get('/llegadas', (req, res) => res.json(ventas.llegadasPorHora(req.query.dias, req.query.dia)));
 
 module.exports = router;

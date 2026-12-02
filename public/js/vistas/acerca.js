@@ -97,7 +97,7 @@ function tarjetaModelo(m) {
     <div class="card modelo-formula">
       <h3>${m.titulo}</h3>
       <p>${m.texto}</p>
-      ${m.formulas.map((f) => formula(f)).join('')}
+      ${m.formulas.map((f) => formulaVisible(f)).join('')}
     </div>`;
 }
 
@@ -156,7 +156,7 @@ vistas.acerca = async function () {
     <div class="card seccion">
       <h2 class="icono-titulo"><span class="ico violeta">${ico('scale')}</span> Optimización del número de cajas</h2>
       <p class="sub" style="margin-top:0">Se evalúa s = 1, …, 6 y se elige la configuración estable de menor costo total por hora.</p>
-      ${formula(L`CT(s) = s\,C_s + L(s)\,C_w`, null,
+      ${formulaVisible(L`CT(s) = s\,C_s + L(s)\,C_w`, null,
         'C<sub>s</sub>: costo de un cajero por hora · C<sub>w</sub>: costo de espera de un cliente por hora · L(s): clientes promedio en el sistema con s cajas.')}
     </div>
 

@@ -11,11 +11,12 @@ const caja = {
   horaSel: null,                           // hora seleccionada en el gráfico de λ
 };
 
+// [id, texto en modo académico, ícono, texto en modo simple]
 const TABS_CAJA = [
   ['pos', 'Punto de venta', 'scan-barcode'],
   ['historial', 'Historial', 'history'],
-  ['demanda', 'Demanda real', 'trending-up'],
-  ['llegadas', 'Llegadas λ', 'clock'],
+  ['demanda', 'Demanda real', 'trending-up', 'Ventas al año'],
+  ['llegadas', 'Llegadas λ', 'clock', 'Clientes por hora'],
 ];
 
 const franja = (h) => `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`;
@@ -26,7 +27,7 @@ vistas.caja = async function () {
 
   $contenido.innerHTML = `
     <div class="tabs" role="tablist">
-      ${TABS_CAJA.map(([id, txt, icono]) => `<button class="tab" data-tab="${id}" role="tab">${ico(icono)} ${txt}</button>`).join('')}
+      ${TABS_CAJA.map(([id, txt, icono, simple]) => `<button class="tab" data-tab="${id}" role="tab">${ico(icono)} ${S(simple || txt, txt)}</button>`).join('')}
     </div>
     <div id="cajaPanel"></div>`;
   $contenido.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
@@ -127,7 +128,9 @@ async function tabPos(panel) {
     document.getElementById('posInfo').innerHTML = p ? `
       <div class="pos-info">
         <div><span>Stock</span><strong>${fmtNum(p.stock_actual)} u</strong></div>
-        <div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>
+        ${esSimple()
+          ? `<div><span>Pedir cuando queden ${ayuda('reorden')}</span><strong>${fmtNum(pedirCuando(p))} u</strong></div>`
+          : `<div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>`}
         <div><span>Costo unitario</span><strong>${fmtBs(p.costo_unitario)}</strong></div>
         <div><span>Estado</span>${badgeEstado(p)}</div>
       </div>` : '';
@@ -167,7 +170,10 @@ async function tabPos(panel) {
       if (p.stock_actual === 0) $sel.selectedOptions[0].disabled = true;
       $cant.value = 1;
       actualizarInfo();
-      document.getElementById('posAviso').innerHTML = p.pedir_ya ? `
+      document.getElementById('posAviso').innerHTML = p.pedir_ya && esSimple() ? `
+        <div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div><strong>Pedir ya:</strong> ${esc(p.nombre)}: quedan
+          ${fmtNum(p.stock_actual)}, pide ${fmtEntero(p.eoq.Q)} unidades.
+          <a href="#/inventarios">Ver inventario →</a></div></div>` : p.pedir_ya ? `
         <div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div><strong>PEDIR YA:</strong> ${esc(p.nombre)} quedó con
           ${fmtNum(p.stock_actual)} u, que es ≤ R = ${fmt(p.eoq.R, 1)} u. Conviene pedir Q* ≈ ${fmtNum(Math.round(p.eoq.Q))} u.
           <a href="#/inventarios">Ver inventarios →</a></div></div>` : '';
@@ -292,25 +298,31 @@ async function tabDemanda(panel) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>Demanda real a partir de las ventas</h2>
+          <h2>${S('¿Cuánto vendes al año en realidad?', 'Demanda real a partir de las ventas')}</h2>
           <p class="sub">${textoPeriodo(r)}</p>
         </div>
         <div class="acciones-fila sin-margen">
           ${selectorDias('selDiasDem')}
-          <button class="btn btn-primario" id="btnActTodos">${ico('refresh-cw')} Actualizar demanda d con datos reales</button>
+          <button class="btn btn-primario" id="btnActTodos">${ico('refresh-cw')} ${S('Usar mis ventas reales en todos', 'Actualizar demanda d con datos reales')}</button>
         </div>
       </div>
 
       <div class="tabla-wrap">
-        <table>
+        <table class="${esSimple() ? 'tabla-simple' : ''}">
           <thead><tr>
             <th>Producto</th>
             <th class="num">Unidades (${r.dias} d)</th>
+            ${esSimple() ? `
+            <th class="num"><span class="th-ayuda">Ventas al año (registrado) ${ayuda('demanda')}</span></th>
+            <th class="num"><span class="th-ayuda">Ventas al año (según ventas) ${ayuda('demandaReal')}</span></th>
+            <th class="num">Diferencia</th>
+            <th class="num"><span class="th-ayuda">Cantidad ideal a pedir ${ayuda('cantidad')}</span></th>
+            <th class="num"><span class="th-ayuda">Pedir cuando queden ${ayuda('reorden')}</span></th>` : `
             <th class="num">d actual</th>
             <th class="num">d real</th>
             <th class="num">Diferencia</th>
             <th class="num">Q* actual → real</th>
-            <th class="num">R actual → real</th>
+            <th class="num">R actual → real</th>`}
             <th class="acciones"></th>
           </tr></thead>
           <tbody>
@@ -322,9 +334,12 @@ async function tabDemanda(panel) {
                 <td class="num">${fmtNum(p.unidades_periodo)}</td>
                 <td class="num">${fmtNum(p.d_actual)}</td>
                 <td class="num"><strong>${fmtNum(p.d_real)}</strong></td>
-                <td class="num">${dif === null ? '—' : `<span class="${Math.abs(dif) < 0.5 ? '' : dif < 0 ? 'texto-peligro' : 'texto-ok'}">${dif > 0 ? '+' : ''}${fmt(dif, 1)} %</span>`}</td>
+                <td class="num">${dif === null ? '—' : `<span class="${Math.abs(dif) < 0.5 ? '' : dif < 0 ? 'texto-peligro' : 'texto-ok'}">${dif > 0 ? '+' : ''}${esSimple() ? Math.round(dif) : fmt(dif, 1)} %</span>`}</td>
+                ${esSimple() ? `
+                <td class="num">${fmtEntero(p.Q_actual)} → ${p.Q_real === null ? '—' : `<strong>${fmtEntero(p.Q_real)}</strong>`}</td>
+                <td class="num">${fmtNum(Math.floor(p.R_actual + 1e-9))} → ${p.R_real === null ? '—' : `<strong>${fmtNum(Math.floor(p.R_real + 1e-9))}</strong>`}</td>` : `
                 <td class="num">${fmt(p.Q_actual, 1)} → ${p.Q_real === null ? '—' : `<strong>${fmt(p.Q_real, 1)}</strong>`}</td>
-                <td class="num">${fmt(p.R_actual, 1)} → ${p.R_real === null ? '—' : `<strong>${fmt(p.R_real, 1)}</strong>`}</td>
+                <td class="num">${fmt(p.R_actual, 1)} → ${p.R_real === null ? '—' : `<strong>${fmt(p.R_real, 1)}</strong>`}</td>`}
                 <td class="acciones">${p.d_real > 0
                   ? `<button class="btn btn-chico" data-act="${p.id}" ${igual ? 'disabled' : ''}>${igual ? 'Al día' : 'Actualizar'}</button>`
                   : '<span class="formula-nota">Sin ventas</span>'}</td>
@@ -361,15 +376,15 @@ async function actualizarDemandas(ids, datos, panel) {
   if (!afectados.length) return toast('La demanda ya está actualizada.');
 
   const ok = await confirmar({
-    titulo: 'Actualizar demanda anual d',
+    titulo: S('Usar mis ventas reales', 'Actualizar demanda anual d'),
     mensaje: `
       <p>Se reemplazará la demanda anual de <strong>${afectados.length}</strong> producto(s) por la demanda observada
         en los últimos ${datos.dias} días:</p>
       <div class="tabla-wrap"><table>
-        <thead><tr><th>Producto</th><th class="num">d actual</th><th class="num">d real</th></tr></thead>
+        <thead><tr><th>Producto</th><th class="num">${S('Registrado', 'd actual')}</th><th class="num">${S('Según ventas', 'd real')}</th></tr></thead>
         <tbody>${afectados.map((p) => `<tr><td>${esc(p.nombre)}</td><td class="num">${fmtNum(p.d_actual)}</td><td class="num"><strong>${fmtNum(p.d_real)}</strong></td></tr>`).join('')}</tbody>
       </table></div>
-      <p class="sub" style="margin-top:10px">El EOQ, N, T y R de estos productos cambiarán.</p>`,
+      <p class="sub" style="margin-top:10px">${S('La cantidad ideal a pedir y el momento de pedir de estos productos se recalcularán.', 'El EOQ, N, T y R de estos productos cambiarán.')}</p>`,
     textoOk: 'Actualizar',
   });
   if (!ok) return;
@@ -399,24 +414,25 @@ async function tabLlegadas(panel) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>Tasa de llegada de clientes λ por hora</h2>
+          <h2>${S('¿Cuántos clientes llegan en cada hora?', 'Tasa de llegada de clientes λ por hora')}</h2>
           <p class="sub">${textoPeriodo(r)} Cada venta = un cliente.</p>
         </div>
         ${selectorDias('selDiasLl')}
       </div>
       ${r.total_clientes ? `
       <div class="grid grid-kpi grid-kpi-interno">
-        <div class="kpi kpi-plano" style="--color:${COLOR.peligro}"><span class="kpi-label">Hora pico</span>
+        <div class="kpi kpi-plano" style="--color:${COLOR.peligro}"><span class="kpi-label">${S('Hora con más clientes', 'Hora pico')}</span>
           <span class="kpi-valor">${franja(r.pico.hora)}</span></div>
-        <div class="kpi kpi-plano" style="--color:${COLOR.peligro}"><span class="kpi-label">λ en hora pico</span>
-          <span class="kpi-valor">${fmt(r.pico.lambda, 2)} <small>clientes/h</small></span></div>
-        <div class="kpi kpi-plano" style="--color:${COLOR.primario}"><span class="kpi-label">λ promedio (${r.horas_atencion} h de atención)</span>
-          <span class="kpi-valor">${fmt(r.lambda_promedio, 2)} <small>clientes/h</small></span></div>
+        <div class="kpi kpi-plano" style="--color:${COLOR.peligro}"><span class="kpi-label">${S('Clientes por hora a esa hora', 'λ en hora pico')}</span>
+          <span class="kpi-valor">${S(fmtClientesHora(r.pico.lambda), fmt(r.pico.lambda, 2))} <small>clientes/h</small></span></div>
+        <div class="kpi kpi-plano" style="--color:${COLOR.primario}"><span class="kpi-label">${S(`Promedio en el día (${r.horas_atencion} h abiertas)`, `λ promedio (${r.horas_atencion} h de atención)`)}</span>
+          <span class="kpi-valor">${S(fmtClientesHora(r.lambda_promedio), fmt(r.lambda_promedio, 2))} <small>clientes/h</small></span></div>
         <div class="kpi kpi-plano" style="--color:${COLOR.acento}"><span class="kpi-label">Clientes en el período</span>
           <span class="kpi-valor">${fmtNum(r.total_clientes)}</span></div>
       </div>
       <div class="chart-box chart-alto"><canvas id="gLambda"></canvas></div>
-      <p class="formula-nota">Haz clic en una barra para elegir la franja que se enviará a Colas. La barra roja es la hora pico.</p>
+      <p class="formula-nota">${S('Toca una barra para elegir una hora y ver cuántas cajas abrir. En rojo, la hora con más clientes.',
+        'Haz clic en una barra para elegir la franja que se enviará a Colas. La barra roja es la hora pico.')}</p>
 
       <div class="enviar-colas" id="enviarColas"></div>
 
@@ -435,14 +451,14 @@ async function tabLlegadas(panel) {
       <h2>Detalle por franja horaria</h2>
       <div class="tabla-wrap">
         <table>
-          <thead><tr><th>Franja</th><th class="num">Clientes (${r.dias} d)</th><th class="num">λ (clientes/h)</th><th class="acciones"></th></tr></thead>
+          <thead><tr><th>${S('Hora', 'Franja')}</th><th class="num">Clientes (${r.dias} d)</th><th class="num">${S('Clientes por hora', 'λ (clientes/h)')}</th><th class="acciones"></th></tr></thead>
           <tbody>
             ${r.porHora.map((x) => `<tr class="${x.hora === r.pico.hora ? 'fila-pico' : ''}">
               <td>${franja(x.hora)} ${x.hora === r.pico.hora ? '<span class="badge badge-peligro">Pico</span>' : ''}</td>
               <td class="num">${fmtNum(x.clientes)}</td>
-              <td class="num"><strong>${fmt(x.lambda, 3)}</strong></td>
+              <td class="num"><strong>${S(x.clientes ? fmtClientesHora(x.lambda) : '0', fmt(x.lambda, 3))}</strong></td>
               <td class="acciones">${x.clientes
-                ? `<button class="btn btn-chico" data-colas="${x.hora}">${ico('users')} Analizar</button>` : ''}</td>
+                ? `<button class="btn btn-chico" data-colas="${x.hora}">${ico('users')} ${S('Ver cajas', 'Analizar')}</button>` : ''}</td>
             </tr>`).join('')}
           </tbody>
         </table>
@@ -467,7 +483,7 @@ async function tabLlegadas(panel) {
     data: {
       labels: r.porHora.map((x) => `${String(x.hora).padStart(2, '0')}:00`),
       datasets: [{
-        label: 'λ (clientes/h)', data: r.porHora.map((x) => x.lambda),
+        label: S('Clientes por hora', 'λ (clientes/h)'), data: r.porHora.map((x) => x.lambda),
         backgroundColor: colores(), borderRadius: 6,
         borderColor: r.porHora.map((x) => (x.hora === caja.horaSel ? COLOR.suaveFuerte : 'transparent')),
         borderWidth: 2,
@@ -489,14 +505,14 @@ async function tabLlegadas(panel) {
             title: (it) => franja(r.porHora[it[0].dataIndex].hora),
             label: (it) => {
               const x = r.porHora[it.dataIndex];
-              return [`λ = ${fmt(x.lambda, 3)} clientes/h`, `${x.clientes} clientes en ${r.dias} días`];
+              return [S(`Unos ${fmt(x.lambda, 1)} clientes por hora`, `λ = ${fmt(x.lambda, 3)} clientes/h`), `${x.clientes} clientes en ${r.dias} días`];
             },
           },
         },
       },
       scales: {
         x: { grid: { display: false }, title: { display: true, text: 'Hora del día' } },
-        y: { beginAtZero: true, grid: { color: COLOR.grid }, title: { display: true, text: 'λ (clientes por hora)' } },
+        y: { beginAtZero: true, grid: { color: COLOR.grid }, title: { display: true, text: S('Clientes por hora', 'λ (clientes por hora)') } },
       },
     },
   });
@@ -510,10 +526,10 @@ function renderEnviar(r) {
   if (!x) { cont.innerHTML = ''; return; }
   cont.innerHTML = `
     <div>
-      <div class="kpi-label">Franja seleccionada ${x.hora === r.pico.hora ? '(hora pico)' : ''}</div>
-      <div class="enviar-valor">${franja(x.hora)} · λ = ${fmt(x.lambda, 3)} clientes/h</div>
+      <div class="kpi-label">${S('Hora elegida', 'Franja seleccionada')} ${x.hora === r.pico.hora ? S('(la de más clientes)', '(hora pico)') : ''}</div>
+      <div class="enviar-valor">${franja(x.hora)} · ${S(`${fmtClientesHora(x.lambda)} clientes por hora`, `λ = ${fmt(x.lambda, 3)} clientes/h`)}</div>
     </div>
-    <button class="btn btn-primario" id="btnEnviarColas" ${x.clientes ? '' : 'disabled'}>Analizar esta hora en Colas ${ico('arrow-right')}</button>`;
+    <button class="btn btn-primario" id="btnEnviarColas" ${x.clientes ? '' : 'disabled'}>${S('Ver cuántas cajas abrir', 'Analizar esta hora en Colas')} ${ico('arrow-right')}</button>`;
   document.getElementById('btnEnviarColas').addEventListener('click', () => enviarAColas(x, r));
 }
 
