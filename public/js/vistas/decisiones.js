@@ -31,6 +31,7 @@ vistas.decisiones = async function () {
             <select class="select select-ancho" name="producto_id">
               ${decisiones.productos.map((producto) => `<option value="${producto.id}">${esc(producto.nombre)}</option>`).join('')}
             </select>
+            <small class="ayuda decision-precio-producto" id="detallePrecioDecision" aria-live="polite"></small>
             <small class="error" data-error="producto_id"></small>
           </label>
           <label class="campo">
@@ -108,6 +109,7 @@ vistas.decisiones = async function () {
                       </label>
                     </div>
                   </th>`).join('')}
+                <th scope="col" class="decision-vme-col" hidden>Valor monetario esperado (VME)</th>
               </tr>
             </thead>
             <tbody>
@@ -124,6 +126,7 @@ vistas.decisiones = async function () {
                     </label>
                   </th>
                   ${[0, 1, 2].map((escenario) => `<td id="pago_${indice}_${escenario}" class="num decision-pago">Calcula para ver el resultado</td>`).join('')}
+                  <td id="vme_${indice}" class="num decision-vme-col" hidden>Calcula para ver el VME</td>
                 </tr>`).join('')}
             </tbody>
           </table>
@@ -140,6 +143,12 @@ vistas.decisiones = async function () {
   const selectCriterio = form.elements.criterio;
   const panelProbabilidades = document.getElementById('probabilidadesVme');
   const panelHurwicz = document.getElementById('coeficienteHurwicz');
+  const actualizarDetalleProducto = () => {
+    const producto = decisiones.productos.find((p) => p.id === Number(selectProducto.value));
+    document.getElementById('detallePrecioDecision').innerHTML = producto
+      ? `Precio de venta: <strong>${fmtBs(producto.precio_venta)}</strong> · Costo unitario: <strong>${fmtBs(producto.costo_unitario)}</strong>`
+      : '';
+  };
   let ultimoResultado = null;
   let solicitudSugerencias = 0;
   const criterios = {
@@ -156,6 +165,9 @@ vistas.decisiones = async function () {
   const actualizarPanelVme = () => {
     const esVme = selectCriterio.value === 'vme';
     panelProbabilidades.hidden = !esVme;
+    document.querySelectorAll('.decision-vme-col').forEach((celda) => {
+      celda.hidden = !esVme;
+    });
     document.getElementById('btnCalcularDecisiones').innerHTML =
       `${ico('calculator')} ${esVme ? 'Calcular matriz y árbol' : 'Calcular matriz'}`;
     if (!panelProbabilidades.hidden) actualizarSumaProbabilidades();
@@ -176,6 +188,7 @@ vistas.decisiones = async function () {
   actualizarAyudaCriterio();
   actualizarPanelVme();
   actualizarPanelHurwicz();
+  actualizarDetalleProducto();
 
   const restablecer = async () => {
     const producto = decisiones.productos.find((p) => p.id === Number(selectProducto.value));
@@ -224,7 +237,10 @@ vistas.decisiones = async function () {
     }
   };
 
-  selectProducto.addEventListener('change', () => { restablecer(); });
+  selectProducto.addEventListener('change', () => {
+    actualizarDetalleProducto();
+    restablecer();
+  });
   inputHorizonte.addEventListener('change', () => { restablecer(); });
   selectCriterio.addEventListener('change', () => {
     actualizarAyudaCriterio();
@@ -341,14 +357,18 @@ function mostrarMatrizDecisiones(resultado, criterio) {
   const comparacion = otrosCriterios.length
     ? `Otros criterios recomiendan algo distinto: ${otrosCriterios.join('; ')}.`
     : 'Los demás criterios también recomiendan esta cantidad.';
+  const textoConclusion = criterio === 'vme'
+    ? `<p><strong>VME (valor monetario esperado): ${fmtBs(filaRecomendada.vme)}.</strong>
+        Por eso, conviene pedir <strong>${fmtNum(pedidoRecomendado)} unidades</strong>. ${comparacion}</p>`
+    : `<p>Con <strong>${nombres[criterio][0]}</strong>, conviene pedir
+        <strong>${fmtNum(pedidoRecomendado)} unidades</strong>. Su ${medidas[criterio][0]} es
+        <strong>${fmtBs(medidas[criterio][1])}</strong>. ${comparacion}</p>`;
   document.getElementById('conclusionDecisiones').innerHTML = `
     <section class="card tarjeta-conclusion">
       ${ico('lightbulb')}
       <div>
         <h3>Conclusión de la decisión</h3>
-        <p>Con <strong>${nombres[criterio][0]}</strong>, conviene pedir
-          <strong>${fmtNum(pedidoRecomendado)} unidades</strong>. Su ${medidas[criterio][0]} es
-          <strong>${fmtBs(medidas[criterio][1])}</strong>. ${comparacion}</p>
+        ${textoConclusion}
       </div>
     </section>`;
   const tablaArrepentimientos = criterio === 'savage' ? `
@@ -376,6 +396,7 @@ function mostrarMatrizDecisiones(resultado, criterio) {
   resultado.filas.forEach((fila, indiceFila) => {
     const filaTabla = document.getElementById(`pedido_fila_${indiceFila}`);
     filaTabla.classList.toggle('decision-elegida', fila.cantidad === pedidoRecomendado);
+    document.getElementById(`vme_${indiceFila}`).textContent = fmtBs(fila.vme);
     fila.pagos.forEach((pago, indiceColumna) => {
       document.getElementById(`pago_${indiceFila}_${indiceColumna}`).innerHTML = `
         <strong>${fmtBs(pago.resultado_caja)}</strong>
@@ -385,11 +406,11 @@ function mostrarMatrizDecisiones(resultado, criterio) {
   const arbol = criterio === 'vme' ? `
     <section class="decision-arbol-seccion">
       <h3>Árbol de decisión para VME</h3>
-      <p>Primero se elige cuánto pedir; luego puede ocurrir cualquiera de los tres niveles de demanda. Cada hoja muestra su probabilidad y el resultado de caja. El VME compara el promedio ponderado de cada pedido.</p>
+      <p>Cada rama muestra el resultado de caja y su aporte ponderado al VME (probabilidad × resultado). Se suman los tres aportes para obtener el VME de cada pedido; como se comparan resultados monetarios, se elige el VME mayor.</p>
       <div class="decision-arbol" role="region" aria-label="Diagrama del árbol de decisión">
         <svg class="decision-arbol-svg" viewBox="0 0 850 420" role="img" aria-labelledby="tituloArbolDecision descripcionArbolDecision">
           <title id="tituloArbolDecision">Árbol de decisión para comparar pedidos</title>
-          <desc id="descripcionArbolDecision">Desde el nodo de decisión salen tres pedidos posibles. Cada pedido llega a un nodo de demanda aleatoria con tres resultados posibles y sus probabilidades.</desc>
+          <desc id="descripcionArbolDecision">Cada alternativa de pedido muestra su VME total. Sus ramas muestran la probabilidad, el resultado monetario y el aporte ponderado de cada demanda al VME.</desc>
           <path class="decision-svg-tronco" d="M58 210 H112 M112 78 V342"/>
           <g class="decision-svg-nodo-decision" aria-label="Nodo de decisión: elegir pedido">
             <rect x="30" y="196" width="28" height="28" rx="5"/>
@@ -405,17 +426,22 @@ function mostrarMatrizDecisiones(resultado, criterio) {
                   const y = centro + (indiceEscenario - 1) * 36;
                   return `<path class="decision-svg-rama" d="M402 ${y} H454"/>`;
                 }).join('')}
-                <rect class="decision-svg-accion" x="140" y="${centro - 18}" width="180" height="36" rx="9"/>
-                <text class="decision-svg-accion-texto" x="230" y="${centro + 4}">${esc(fila.nombre)} · ${fmtNum(fila.cantidad)} u</text>
+                <rect class="decision-svg-accion" x="140" y="${centro - 24}" width="180" height="48" rx="9"/>
+                <text class="decision-svg-accion-texto" x="230" y="${centro - 4}">${esc(fila.nombre)} · ${fmtNum(fila.cantidad)} u</text>
+                <text class="decision-svg-vme-texto" x="230" y="${centro + 13}">VME: ${fmtBs(fila.vme)}</text>
                 <text class="decision-svg-etiqueta-nodo" x="360" y="${centro - 22}">Demanda</text>
                 <circle class="decision-svg-nodo-azar" cx="360" cy="${centro}" r="14"/>
                 <text class="decision-svg-signo-azar" x="360" y="${centro + 5}">?</text>
                 ${fila.pagos.map((pago, indiceEscenario) => {
                   const escenario = resultado.escenarios[indiceEscenario];
                   const y = centro + (indiceEscenario - 1) * 36;
+                  const aporteVme = pago.resultado_caja * escenario.probabilidad / 100;
                   return `
-                    <rect class="decision-svg-hoja" x="454" y="${y - 14}" width="350" height="28" rx="7"/>
-                    <text class="decision-svg-hoja-texto" x="466" y="${y + 4}">Demanda ${esc(escenario.nombre.toLowerCase())} · ${fmtNum(escenario.probabilidad)}%: ${fmtBs(pago.resultado_caja)}</text>`;
+                    <rect class="decision-svg-hoja" x="454" y="${y - 17}" width="350" height="34" rx="7"/>
+                    <text class="decision-svg-hoja-texto" x="466" y="${y - 2}">
+                      <tspan x="466" dy="0">Demanda ${esc(escenario.nombre.toLowerCase())} · ${fmtNum(escenario.probabilidad)}%: ${fmtBs(pago.resultado_caja)}</tspan>
+                      <tspan class="decision-svg-aporte-vme" x="466" dy="13">Aporte al VME: ${fmtBs(aporteVme)}</tspan>
+                    </text>`;
                 }).join('')}
               </g>`;
           }).join('')}

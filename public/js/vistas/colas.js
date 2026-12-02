@@ -173,6 +173,7 @@ async function calcularColas() {
   const { entrada: e, analisis: a, optimizacion: o } = r;
 
   cont.innerHTML = `
+    <div class="colas-actualizacion" role="status">Resultados actualizados con los parámetros ingresados</div>
     <div class="card seccion modelo-card">
       <div class="modelo-badge">${a.modelo}</div>
       <div>
@@ -228,6 +229,9 @@ async function calcularColas() {
 
     ${tarjetaOptimizacion(e, o)}`;
 
+  cont.classList.remove('colas-calculo-actualizado');
+  void cont.offsetWidth;
+  cont.classList.add('colas-calculo-actualizado');
   renderTex(cont);
   if (a.estable) graficoPn(e, a);
   graficoCostos(e, o);
