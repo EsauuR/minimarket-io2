@@ -414,6 +414,17 @@ td small { font-size: .78em; color: var(--muted); font-weight: 500; }
   color: var(--accent-text); font-size: 14px;
 }
 .conclusion > svg.lucide:first-child { vertical-align: -3px; margin-right: 6px; }
+.tarjeta-conclusion {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin-bottom: 20px; border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: var(--accent-soft);
+}
+.tarjeta-conclusion > svg.lucide { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; color: var(--accent); }
+.tarjeta-conclusion h3 { margin: 0 0 6px; color: var(--accent-text); font-size: 15px; }
+.tarjeta-conclusion p { margin: 0; color: var(--text); line-height: 1.65; }
+.tarjeta-conclusion.urgente { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); background: var(--danger-soft); }
+.tarjeta-conclusion.urgente > svg.lucide,
+.tarjeta-conclusion.urgente h3 { color: var(--danger-text); }
 .texto-ok { color: var(--accent-text); }
 .texto-peligro { color: var(--danger-text); }
 
@@ -588,6 +599,58 @@ input[type=date] { color-scheme: inherit; }
 .input-tabla { min-width: 90px; }
 .tabla-descuentos .ajuste { font-size: 11px; color: var(--warning); font-weight: 600; }
 
+.tabla-decisiones { min-width: 760px; }
+.tabla-decisiones th, .tabla-decisiones td { min-width: 180px; white-space: normal; vertical-align: middle; }
+.tabla-decisiones th { text-transform: none; letter-spacing: normal; }
+.tabla-decisiones .campo { text-align: left; text-transform: none; letter-spacing: normal; }
+.tabla-decisiones td small { display: block; white-space: normal; }
+.tabla-decisiones tbody tr.decision-elegida,
+.tabla-decisiones tbody tr.decision-elegida:hover { background: var(--accent-soft); }
+.tabla-decisiones tbody tr.decision-elegida th:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.decision-form-card > p { max-width: 90ch; margin-bottom: 14px; line-height: 1.7; }
+.decision-form-card #formDecisiones > .sub { margin-top: 16px; }
+.decision-encabezado { display: flex; flex-direction: column; gap: 10px; }
+.decision-encabezado > strong { display: block; }
+.decision-probabilidades[hidden] { display: none; }
+.decision-probabilidades { margin: 16px 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.decision-resultado { margin-top: 20px; }
+.decision-resumen { display: grid; gap: 12px; max-width: 88ch; margin-bottom: 20px; }
+.decision-resumen p { line-height: 1.7; }
+.decision-arrepentimientos { margin-top: 20px; }
+.decision-arrepentimientos h3 { margin-bottom: 6px; font-size: 15px; }
+.decision-arrepentimientos > p { margin-bottom: 12px; line-height: 1.65; }
+.decision-recomendacion {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 12px; background: var(--accent-soft); color: var(--accent-text);
+}
+.decision-recomendacion strong { color: var(--text); }
+.decision-nota { color: var(--muted); }
+.decision-vme { font-weight: 650; color: var(--primary-text); }
+.decision-arbol-seccion { padding-top: 20px; border-top: 1px solid var(--border); }
+.decision-arbol-seccion h3 { margin-bottom: 6px; font-size: 16px; }
+.decision-arbol-seccion > p { max-width: 88ch; margin-bottom: 14px; color: var(--muted); line-height: 1.7; }
+.decision-arbol { overflow-x: auto; padding: 16px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+.decision-arbol-svg { display: block; width: 860px; min-width: 820px; max-width: 100%; height: auto; }
+.decision-svg-tronco, .decision-svg-rama { fill: none; stroke: var(--border-fuerte); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.decision-svg-alternativa.recomendada .decision-svg-rama { stroke: var(--accent); stroke-width: 2.5; }
+.decision-svg-nodo-decision rect { fill: var(--primary); }
+.decision-svg-nodo-decision text { fill: #fff; font: 700 13px 'Inter', sans-serif; text-anchor: middle; dominant-baseline: middle; }
+.decision-svg-accion { fill: var(--surface); stroke: var(--border-fuerte); stroke-width: 1.5; }
+.decision-svg-alternativa.recomendada .decision-svg-accion { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.decision-svg-accion-texto { fill: var(--text); font: 600 12px 'Inter', sans-serif; text-anchor: middle; }
+.decision-svg-etiqueta-nodo { fill: var(--muted); font: 11px 'Inter', sans-serif; text-anchor: middle; }
+.decision-svg-nodo-azar { fill: var(--surface); stroke: var(--primary); stroke-width: 2; }
+.decision-svg-signo-azar { fill: var(--primary-text); font: 700 14px 'Inter', sans-serif; text-anchor: middle; }
+.decision-svg-hoja { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+.decision-svg-alternativa.recomendada .decision-svg-hoja { fill: var(--accent-soft); stroke: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.decision-svg-hoja-texto { fill: var(--text-2); font: 11px 'Inter', sans-serif; }
+.decision-arbol-leyenda { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+.decision-arbol-leyenda span { display: inline-flex; align-items: center; gap: 7px; }
+.decision-arbol-leyenda i { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--primary); border-radius: 4px; }
+.decision-arbol-leyenda .decision-leyenda-azar { border-radius: 50%; }
+.decision-arbol-leyenda .decision-leyenda-recomendada { border-color: var(--accent); background: var(--accent-soft); }
+
 /* Caja */
 .grid-pos { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
 .grid-pos form { display: flex; flex-direction: column; gap: 14px; }
@@ -607,6 +670,11 @@ input[type=date] { color-scheme: inherit; }
   padding: 12px 0 0; border-top: 1px solid var(--border); font-size: 14px; color: var(--muted);
 }
 .pos-total strong { font-size: 24px; color: var(--text); letter-spacing: -.02em; }
+.tabla-carrito { min-width: 500px; }
+.ticket-lineas { display: grid; gap: 5px; min-width: 220px; }
+.ticket-linea { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ticket-linea span { font-size: 13px; }
+.ticket-linea small { color: var(--muted); font-size: 11px; }
 .filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 14px; align-items: end; margin-bottom: 20px; }
 .filtros-botones { display: flex; gap: 8px; }
 .grid-kpi-interno { margin-bottom: 18px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 40%), 1fr)); gap: 12px; }

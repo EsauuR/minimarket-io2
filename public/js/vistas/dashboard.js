@@ -72,7 +72,7 @@ vistas.dashboard = async function () {
         <div class="card-header">
           <div>
             <h2>Atención en caja en la hora pico</h2>
-            <p class="sub">${cq.hay_datos ? `Calculado con las ventas de los últimos ${cq.dias} días completos (cada venta = un cliente).` : ''}</p>
+            <p class="sub">${cq.hay_datos ? `Calculado con las ventas de los últimos ${cq.dias} días completos (cada ticket = un cliente).` : ''}</p>
           </div>
           ${cq.hay_datos ? `<a class="btn btn-chico" href="#/colas?lambda=${cq.lambda.toFixed(4)}&hora=${cq.hora}&clientes=${cq.clientes}&dias=${cq.dias}">Analizar en Colas ${ico('arrow-right')}</a>` : ''}
         </div>

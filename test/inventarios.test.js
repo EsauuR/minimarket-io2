@@ -34,6 +34,29 @@ describe('EOQ básico', () => {
   });
 });
 
+describe('Precio de venta y cálculos de inventario', () => {
+  test('EOQ, costos, punto de reorden y alerta dependen del costo unitario, no del precio de venta', () => {
+    const producto = {
+      id: 1,
+      nombre: 'Producto de prueba',
+      stock_actual: 10,
+      costo_pedido: 25,
+      costo_unitario: 10,
+      porcentaje_mantener: 20,
+      demanda_anual: 365,
+      tiempo_entrega_dias: 10,
+    };
+    const conPrecioBajo = inv.analizarProducto({ ...producto, precio_venta: 11 });
+    const conPrecioAlto = inv.analizarProducto({ ...producto, precio_venta: 100 });
+
+    assert.deepEqual(conPrecioAlto.eoq, conPrecioBajo.eoq);
+    assert.equal(conPrecioBajo.eoq.R, 10);
+    assert.equal(conPrecioBajo.eoq.costos.compra, 3650);
+    assert.equal(conPrecioBajo.pedir_ya, true);
+    assert.equal(conPrecioAlto.pedir_ya, conPrecioBajo.pedir_ya);
+  });
+});
+
 describe('EOQ con faltantes planeados', () => {
   const r = inv.eoqFaltantes({ d: 12000, K: 70, ...conH(9.5), p: 11 });
 

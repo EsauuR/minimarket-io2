@@ -15,6 +15,7 @@ let usuarioActual = null;
 const TITULOS = {
   dashboard: 'Dashboard',
   inventarios: 'Inventarios',
+  decisiones: 'Teoría de decisiones',
   caja: 'Caja / Ventas',
   colas: 'Colas',
   acerca: 'Acerca del proyecto',

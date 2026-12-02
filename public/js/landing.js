@@ -10,6 +10,7 @@ const $landingContent = document.getElementById('landingContent');
 const TITULOS_LANDING = {
   inicio: 'Inicio',
   inventarios: 'Inventarios',
+  decisiones: 'Decisiones',
   colas: 'Colas',
   'como-funciona': 'Cómo funciona',
   acerca: 'Acerca de',
@@ -125,3 +126,43 @@ document.addEventListener('keydown', (evento) => {
 window.addEventListener('hashchange', mostrarVistaLanding);
 window.addEventListener('landingmostrar', mostrarVistaLanding);
 mostrarVistaLanding();
+
+/* =========================================================
+   INICIO · Componente animado .hv (escenas Inventarios/Colas/Decisiones)
+   Añadir al final de landing.js
+   Se reinicializa cada vez que se monta la vista "inicio".
+   ========================================================= */
+(function () {
+  function initHeroEscenas() {
+    const root = document.querySelector('.hv');
+    if (!root || root.dataset.hvInit === '1') return;
+    root.dataset.hvInit = '1';
+
+    const scenes = root.querySelectorAll('.sc');
+    const caps   = root.querySelectorAll('.hv-cap');
+    const tabs   = root.querySelectorAll('.hv-nav button');
+
+    function show(n) {
+      scenes.forEach((s, k) => s.classList.toggle('on', k === n));
+      caps.forEach((c, k) => c.classList.toggle('on', k === n));
+      tabs.forEach(t => t.setAttribute('aria-selected', 'false'));
+      void root.offsetWidth; // reinicia la barra de progreso
+      tabs[n].setAttribute('aria-selected', 'true');
+    }
+
+    tabs.forEach((t, k) => {
+      t.addEventListener('click', () => show(k));
+      t.addEventListener('animationend', () => show((k + 1) % tabs.length));
+    });
+  }
+
+  // Primera ejecución + cada vez que el router monta la vista
+  initHeroEscenas();
+  window.addEventListener('hashchange', () => {
+    // el router hace replaceChildren: esperamos un tick para enganchar el nuevo .hv
+    requestAnimationFrame(initHeroEscenas);
+  });
+  window.addEventListener('landingmostrar', () => {
+    requestAnimationFrame(initHeroEscenas);
+  });
+})();

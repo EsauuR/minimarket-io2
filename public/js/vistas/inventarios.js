@@ -87,7 +87,7 @@ async function tabProductos(panel) {
         <table class="tabla-click">
           <thead><tr>
             <th>Producto</th>
-            <th class="num">Precio de venta</th>
+            <th class="num">Costo unitario</th>
             <th class="num">Stock</th>
             <th class="num">R</th>
             <th>Estado</th>
@@ -101,7 +101,7 @@ async function tabProductos(panel) {
             ${inv.productos.map((p) => `
               <tr data-id="${p.id}" class="${p.id === inv.sel ? 'seleccionada' : ''}">
                 <td><div class="celda-producto">${esc(p.nombre)}<span>${esc(p.categoria)}</span></div></td>
-                <td class="num">${fmtBs(p.precio_venta)}</td>
+                <td class="num">${fmtBs(p.costo_unitario)}</td>
                 <td class="num">${fmtNum(p.stock_actual)}</td>
                 <td class="num">${fmt(p.eoq.R, 1)}</td>
                 <td>${badgeEstado(p)}</td>
@@ -181,6 +181,17 @@ async function renderDetalle() {
         ${param('', 'Stock actual', `${fmtNum(p.stock_actual)} u`)}
       </div>
     </div>
+
+    <section class="card tarjeta-conclusion ${p.pedir_ya ? 'urgente' : ''}">
+      ${ico(p.pedir_ya ? 'alert-triangle' : 'lightbulb')}
+      <div>
+        <h3>Conclusión</h3>
+        <p>Para ${esc(p.nombre)}, pide aproximadamente <strong>${fmtNum(Math.round(Q))} unidades</strong> por pedido
+          (Q* = ${fmt(Q, 1)}). Haz el próximo pedido cuando el stock llegue al punto de reorden
+          <strong>R = ${fmt(R, 1)} unidades</strong>. El stock actual es ${fmtNum(p.stock_actual)}:
+          <strong>${p.pedir_ya ? 'hay que pedir ahora' : 'todavía puedes esperar'}</strong>.</p>
+      </div>
+    </section>
 
     <div class="grid grid-resultados">
       ${resultado('Costo de mantener anual', 'h', `${fmtBs(h)} /u·año`,

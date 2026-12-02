@@ -57,7 +57,7 @@ function comparacionInventario(productos) {
 function ventasRecientes() {
   const { hoy } = db.prepare("SELECT date('now', 'localtime') AS hoy").get();
   const filas = db.prepare(`
-    SELECT date(v.fecha_hora) AS dia, COUNT(*) AS transacciones, SUM(v.cantidad) AS unidades,
+    SELECT date(v.fecha_hora) AS dia, COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) AS transacciones, SUM(v.cantidad) AS unidades,
            ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe
     FROM ventas v JOIN productos p ON p.id = v.producto_id
     WHERE date(v.fecha_hora) BETWEEN date(@hoy, '-6 days') AND @hoy
@@ -84,7 +84,8 @@ function ventasRecientes() {
 // ---------- Top 5 (últimos 30 días completos + hoy) ----------
 function topProductos(limite = 5) {
   return db.prepare(`
-    SELECT p.id, p.nombre, p.categoria, SUM(v.cantidad) AS unidades, COUNT(*) AS transacciones,
+    SELECT p.id, p.nombre, p.categoria, SUM(v.cantidad) AS unidades,
+           COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) AS transacciones,
            ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe
     FROM ventas v JOIN productos p ON p.id = v.producto_id
     WHERE date(v.fecha_hora) >= date('now', 'localtime', '-30 days')
@@ -94,7 +95,7 @@ function topProductos(limite = 5) {
 // ---------- Colas en la hora pico ----------
 
 /**
- * Toma el λ de la hora pico (últimos 30 días, cada venta = un cliente), la configuración de caja
+ * Toma el λ de la hora pico (últimos 30 días, cada ticket = un cliente), la configuración de caja
  * guardada (μ = 60/tiempo, s, K, costos) y recomienda el número de cajas de menor costo por hora.
  */
 function colasHoraPico() {

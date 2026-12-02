@@ -6,6 +6,7 @@ const caja = {
   tab: 'pos',
   productos: [],
   posProducto: null,                       // id seleccionado en el punto de venta
+  carrito: [],
   filtros: { desde: '', hasta: '', producto_id: '' },
   dias: 30,                                // período de observación (demanda y λ)
   horaSel: null,                           // hora seleccionada en el gráfico de λ
@@ -81,8 +82,8 @@ async function tabPos(panel) {
   panel.innerHTML = `
     <div class="grid grid-pos">
       <form class="card" id="formVenta" novalidate>
-        <h2>Nueva venta</h2>
-        <p class="sub">Cada venta registrada cuenta como un cliente atendido en caja.</p>
+        <h2>Nuevo ticket</h2>
+        <p class="sub">Agrega uno o varios productos. El ticket completo cuenta como un cliente atendido en caja.</p>
 
         <label class="campo">
           <span>Producto</span>
@@ -105,14 +106,16 @@ async function tabPos(panel) {
           <small class="error" data-error="cantidad"></small>
         </label>
 
-        <div class="pos-total"><span>Importe total</span><strong id="posImporte">—</strong></div>
-        <button type="submit" class="btn btn-primario btn-grande" id="btnVender">${ico('check')} Registrar venta</button>
+        <button type="button" class="btn" id="btnAgregarLinea">${ico('plus')} Agregar al ticket</button>
+        <div id="posCarrito"></div>
+        <div class="pos-total"><span>Total del ticket</span><strong id="posImporte">${fmtBs(0)}</strong></div>
+        <button type="submit" class="btn btn-primario btn-grande" id="btnVender" disabled>${ico('check')} Registrar venta</button>
         <div id="posAviso"></div>
       </form>
 
       <div class="card">
         <div class="card-header">
-          <div><h2>Ventas de hoy</h2><p class="sub" id="hoyResumen"></p></div>
+          <div><h2>Tickets de hoy</h2><p class="sub" id="hoyResumen"></p></div>
         </div>
         <div id="listaHoy"></div>
       </div>
@@ -120,67 +123,139 @@ async function tabPos(panel) {
 
   const $sel = document.getElementById('posProducto');
   const $cant = document.getElementById('posCantidad');
+  const posAviso = document.getElementById('posAviso');
+
+  const mostrarAvisoCarrito = (mensaje) => {
+    posAviso.innerHTML = `<div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div>${esc(mensaje)}</div></div>`;
+  };
+
+  const renderCarrito = () => {
+    const total = caja.carrito.reduce((suma, linea) => {
+      const producto = caja.productos.find((p) => p.id === linea.producto_id);
+      return suma + (producto ? producto.precio_venta * linea.cantidad : 0);
+    }, 0);
+    document.getElementById('posImporte').textContent = fmtBs(total);
+    document.getElementById('btnVender').disabled = caja.carrito.length === 0;
+    document.getElementById('posCarrito').innerHTML = caja.carrito.length ? `
+      <div class="tabla-wrap">
+        <table class="tabla-carrito">
+          <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Subtotal</th><th class="acciones"></th></tr></thead>
+          <tbody>${caja.carrito.map((linea) => {
+            const producto = caja.productos.find((p) => p.id === linea.producto_id);
+            if (!producto) return '';
+            return `<tr>
+              <td>${esc(producto.nombre)}</td>
+              <td class="num">${fmtNum(linea.cantidad)}</td>
+              <td class="num">${fmtBs(producto.precio_venta)}</td>
+              <td class="num">${fmtBs(producto.precio_venta * linea.cantidad)}</td>
+              <td class="acciones"><button type="button" class="btn-icono peligro" data-quitar-producto="${producto.id}" aria-label="Quitar ${esc(producto.nombre)}" title="Quitar">${ico('x')}</button></td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table>
+      </div>` : '<p class="formula-nota">Todavía no hay productos en el ticket.</p>';
+  };
 
   const actualizarInfo = () => {
     const p = caja.productos.find((x) => x.id === Number($sel.value));
     caja.posProducto = p?.id ?? null;
+    const agregado = caja.carrito.find((linea) => linea.producto_id === p?.id)?.cantidad || 0;
+    const disponible = p ? Math.max(0, p.stock_actual - agregado) : 0;
     document.getElementById('posInfo').innerHTML = p ? `
       <div class="pos-info">
         <div><span>Stock</span><strong>${fmtNum(p.stock_actual)} u</strong></div>
+        <div><span>Disponible para agregar</span><strong>${fmtNum(disponible)} u</strong></div>
         <div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>
         <div><span>Precio de venta</span><strong>${fmtBs(p.precio_venta)}</strong></div>
         <div><span>Estado</span>${badgeEstado(p)}</div>
       </div>` : '';
-    $cant.max = p ? p.stock_actual : '';
-    const n = Number($cant.value);
-    document.getElementById('posImporte').textContent =
-      p && Number.isInteger(n) && n > 0 ? fmtBs(n * p.precio_venta) : '—';
+    $cant.max = p ? disponible : '';
+    document.getElementById('btnAgregarLinea').disabled = !p || disponible < 1;
   };
 
-  $sel.addEventListener('change', () => { limpiarErroresForm(panel); actualizarInfo(); });
-  $cant.addEventListener('input', () => { limpiarErroresForm(panel); actualizarInfo(); });
+  $sel.addEventListener('change', () => { limpiarErroresForm(panel); posAviso.innerHTML = ''; actualizarInfo(); });
+  $cant.addEventListener('input', () => { limpiarErroresForm(panel); posAviso.innerHTML = ''; actualizarInfo(); });
   panel.querySelectorAll('[data-paso]').forEach((b) => b.addEventListener('click', () => {
     $cant.value = Math.max(1, (parseInt($cant.value, 10) || 0) + Number(b.dataset.paso));
     actualizarInfo();
   }));
 
+  document.getElementById('btnAgregarLinea').addEventListener('click', () => {
+    limpiarErroresForm(panel);
+    posAviso.innerHTML = '';
+    const p = caja.productos.find((x) => x.id === Number($sel.value));
+    const cantidad = Number($cant.value);
+    if (!p) return mostrarErrorCampo(panel, 'producto_id', 'Selecciona un producto.');
+    if (!Number.isInteger(cantidad) || cantidad < 1) {
+      return mostrarErrorCampo(panel, 'cantidad', 'La cantidad debe ser un entero mayor o igual a 1.');
+    }
+
+    const existente = caja.carrito.find((linea) => linea.producto_id === p.id);
+    const cantidadActual = existente?.cantidad || 0;
+    if (cantidadActual + cantidad > p.stock_actual) {
+      return mostrarAvisoCarrito(`Stock insuficiente para ${p.nombre}: quedan ${p.stock_actual - cantidadActual} unidad(es) disponibles.`);
+    }
+    if (existente) existente.cantidad += cantidad;
+    else caja.carrito.push({ producto_id: p.id, cantidad });
+    $cant.value = 1;
+    renderCarrito();
+    actualizarInfo();
+  });
+
+  document.getElementById('posCarrito').addEventListener('click', (evento) => {
+    const boton = evento.target.closest('[data-quitar-producto]');
+    if (!boton) return;
+    caja.carrito = caja.carrito.filter((linea) => linea.producto_id !== Number(boton.dataset.quitarProducto));
+    posAviso.innerHTML = '';
+    renderCarrito();
+    actualizarInfo();
+  });
+
   document.getElementById('formVenta').addEventListener('submit', async (e) => {
     e.preventDefault();
     limpiarErroresForm(panel);
-    const p = caja.productos.find((x) => x.id === Number($sel.value));
-    const cantidad = Number($cant.value);
-
-    // Validación en el navegador (el servidor vuelve a validar)
-    if (!p) return mostrarErrorCampo(panel, 'producto_id', 'Selecciona un producto.');
-    if (!Number.isInteger(cantidad) || cantidad < 1) return mostrarErrorCampo(panel, 'cantidad', 'La cantidad debe ser un entero mayor o igual a 1.');
-    if (cantidad > p.stock_actual) {
-      return mostrarErrorCampo(panel, 'cantidad', `Stock insuficiente: solo hay ${p.stock_actual} unidad(es) de ${p.nombre}.`);
+    posAviso.innerHTML = '';
+    if (!caja.carrito.length) return mostrarAvisoCarrito('Agrega al menos un producto antes de registrar el ticket.');
+    for (const linea of caja.carrito) {
+      const producto = caja.productos.find((p) => p.id === linea.producto_id);
+      if (!producto || linea.cantidad > producto.stock_actual) {
+        return mostrarAvisoCarrito(`Stock insuficiente para ${producto?.nombre || 'un producto del ticket'}. Revisa la cantidad y vuelve a intentar.`);
+      }
     }
 
     const btn = document.getElementById('btnVender');
     btn.disabled = true;
     try {
-      const r = await api('/ventas', { method: 'POST', body: { producto_id: p.id, cantidad } });
-      toast(`Venta registrada: ${r.venta.cantidad} × ${r.venta.producto}`);
-      Object.assign(p, r.producto);                              // stock, R y estado nuevos
-      $sel.selectedOptions[0].textContent = `${p.nombre} — stock ${fmtNum(p.stock_actual)}${p.stock_actual === 0 ? ' (agotado)' : ''}`;
-      if (p.stock_actual === 0) $sel.selectedOptions[0].disabled = true;
+      const r = await api('/ventas', {
+        method: 'POST',
+        body: { lineas: caja.carrito.map((linea) => ({ ...linea })) },
+      });
+      toast(`Ticket #${r.ticket.id} registrado: ${r.ticket.lineas.length} producto(s)`);
+      r.productos.forEach((actualizado) => {
+        const producto = caja.productos.find((p) => p.id === actualizado.id);
+        if (producto) Object.assign(producto, actualizado);
+      });
+      caja.carrito = [];
+      caja.posProducto = (caja.productos.find((p) => p.stock_actual > 0) || caja.productos[0])?.id ?? null;
+      $sel.innerHTML = caja.productos.map((producto) => `<option value="${producto.id}" ${producto.id === caja.posProducto ? 'selected' : ''}
+        ${producto.stock_actual === 0 ? 'disabled' : ''}>${esc(producto.nombre)} — stock ${fmtNum(producto.stock_actual)}${producto.stock_actual === 0 ? ' (agotado)' : ''}</option>`).join('');
       $cant.value = 1;
+      renderCarrito();
       actualizarInfo();
-      document.getElementById('posAviso').innerHTML = p.pedir_ya ? `
-        <div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div><strong>PEDIR YA:</strong> ${esc(p.nombre)} quedó con
-          ${fmtNum(p.stock_actual)} u, que es ≤ R = ${fmt(p.eoq.R, 1)} u. Conviene pedir Q* ≈ ${fmtNum(Math.round(p.eoq.Q))} u.
-          <a href="#/inventarios">Ver inventarios →</a></div></div>` : '';
+      const alertas = r.productos.filter((producto) => producto.pedir_ya);
+      if (alertas.length) {
+        posAviso.innerHTML = `<div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div><strong>PEDIR YA:</strong>
+          ${alertas.map((producto) => `${esc(producto.nombre)} quedó con ${fmtNum(producto.stock_actual)} u (R = ${fmt(producto.eoq.R, 1)} u)`).join('; ')}.
+          <a href="#/inventarios">Ver inventarios →</a></div></div>`;
+      }
       renderHoy(await api('/ventas/hoy'));
     } catch (err) {
-      const errores = err.errores || {};
-      if (Object.keys(errores).length) Object.entries(errores).forEach(([k, m]) => mostrarErrorCampo(panel, k, m));
-      else toast(err.message, 'error');
+      mostrarAvisoCarrito(err.message);
     } finally {
-      btn.disabled = false;
+      btn.disabled = caja.carrito.length === 0;
     }
   });
 
+  renderCarrito();
   actualizarInfo();
   renderHoy(hoy);
 }
@@ -191,11 +266,11 @@ function renderHoy({ ventas, resumen }) {
   document.getElementById('listaHoy').innerHTML = ventas.length ? `
     <div class="tabla-wrap">
       <table>
-        <thead><tr><th>Hora</th><th>Producto</th><th class="num">Cant.</th><th class="num">Importe</th></tr></thead>
+      <thead><tr><th>Ticket</th><th>Hora</th><th>Productos</th><th class="num">Unidades</th><th class="num">Total</th></tr></thead>
         <tbody>
           ${ventas.map((v) => `<tr>
-            <td>${v.fecha_hora.slice(11, 16)}</td><td>${esc(v.producto)}</td>
-            <td class="num">${v.cantidad}</td><td class="num">${fmtBs(v.importe)}</td></tr>`).join('')}
+          <td>#${v.id}</td><td>${v.fecha_hora.slice(11, 16)}</td><td>${lineasHtml(v.lineas)}</td>
+          <td class="num">${fmtNum(v.unidades)}</td><td class="num">${fmtBs(v.importe)}</td></tr>`).join('')}
         </tbody>
       </table>
     </div>
@@ -262,22 +337,30 @@ async function cargarHistorial(panel) {
       <div class="card kpi" style="--color:var(--warning)"><span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Importe (precio de venta)</span><span class="kpi-valor">${fmtBs(resumen.importe)}</span></div>
     </div>
     <div class="card">
-      <h2>Ventas</h2>
+      <h2>Tickets</h2>
       <p class="sub">${resumen.transacciones > ventas.length
         ? `Mostrando las ${fmtNum(ventas.length)} más recientes de ${fmtNum(resumen.transacciones)}. Usa los filtros para acotar.`
         : `${fmtNum(ventas.length)} venta(s).`}</p>
       ${ventas.length ? `
       <div class="tabla-wrap">
         <table>
-          <thead><tr><th>#</th><th>Fecha y hora</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Importe (precio de venta)</th></tr></thead>
+          <thead><tr><th>Ticket</th><th>Fecha y hora</th><th>Productos</th><th class="num">Unidades</th><th class="num">Total</th></tr></thead>
           <tbody>
             ${ventas.map((v) => `<tr>
-              <td>${v.id}</td><td>${fmtFechaHora(v.fecha_hora)}</td><td>${esc(v.producto)}</td>
-              <td class="num">${v.cantidad}</td><td class="num">${fmtBs(v.importe)}</td></tr>`).join('')}
+                <td>#${v.id}</td><td>${fmtFechaHora(v.fecha_hora)}</td><td>${lineasHtml(v.lineas)}</td>
+                <td class="num">${fmtNum(v.unidades)}</td><td class="num">${fmtBs(v.importe)}</td></tr>`).join('')}
           </tbody>
         </table>
       </div>` : estadoVacio({ icono: 'search-x', titulo: 'Sin resultados', texto: 'No hay ventas con estos filtros. Prueba con otro rango de fechas o con otro producto.' })}
     </div>`;
+}
+
+function lineasHtml(lineas) {
+  return `<div class="ticket-lineas">${lineas.map((linea) => `
+    <div class="ticket-linea">
+      <span>${esc(linea.producto)} × ${fmtNum(linea.cantidad)} <small>(${fmtBs(linea.precio_unitario)} c/u)</small></span>
+      <strong>${fmtBs(linea.importe)}</strong>
+    </div>`).join('')}</div>`;
 }
 
 /* ============================================================
@@ -400,7 +483,7 @@ async function tabLlegadas(panel) {
       <div class="card-header">
         <div>
           <h2>Tasa de llegada de clientes λ por hora</h2>
-          <p class="sub">${textoPeriodo(r)} Cada venta = un cliente.</p>
+          <p class="sub">${textoPeriodo(r)} Cada ticket = un cliente.</p>
         </div>
         ${selectorDias('selDiasLl')}
       </div>

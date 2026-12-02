@@ -39,8 +39,14 @@ function crearTablas() {
       demanda_anual       REAL    NOT NULL CHECK (demanda_anual >= 0)
     );
 
+    CREATE TABLE IF NOT EXISTS tickets (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      fecha_hora TEXT    NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS ventas (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id   INTEGER REFERENCES tickets(id) ON DELETE CASCADE,
       producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
       cantidad    INTEGER NOT NULL CHECK (cantidad > 0),
       precio_unitario REAL, -- NULL en ventas anteriores a la migración
@@ -48,6 +54,7 @@ function crearTablas() {
     );
     CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha_hora);
     CREATE INDEX IF NOT EXISTS idx_ventas_producto ON ventas(producto_id);
+    CREATE INDEX IF NOT EXISTS idx_tickets_fecha ON tickets(fecha_hora);
 
     CREATE TABLE IF NOT EXISTS config_caja (
       id                        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,6 +93,18 @@ function crearTablas() {
     if (!columnasVentas.some((columna) => columna.name === 'precio_unitario')) {
       db.exec('ALTER TABLE ventas ADD COLUMN precio_unitario REAL');
     }
+    if (!columnasVentas.some((columna) => columna.name === 'ticket_id')) {
+      db.exec('ALTER TABLE ventas ADD COLUMN ticket_id INTEGER REFERENCES tickets(id) ON DELETE CASCADE');
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ventas_ticket ON ventas(ticket_id)');
+
+    const crearTicket = db.prepare('INSERT INTO tickets (fecha_hora) VALUES (?)');
+    const asignarTicket = db.prepare('UPDATE ventas SET ticket_id = ? WHERE id = ?');
+    db.prepare('SELECT id, fecha_hora FROM ventas WHERE ticket_id IS NULL ORDER BY id').all()
+      .forEach((venta) => {
+        const ticketId = crearTicket.run(venta.fecha_hora).lastInsertRowid;
+        asignarTicket.run(ticketId, venta.id);
+      });
   })();
 }
 

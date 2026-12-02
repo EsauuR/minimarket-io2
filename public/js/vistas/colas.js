@@ -183,6 +183,8 @@ async function calcularColas() {
       </div>
     </div>
 
+    ${tarjetaConclusionColas(e, o)}
+
     ${a.estable ? '' : `
     <div class="aviso aviso-peligro aviso-grande seccion">${ico('alert-triangle')}
       <div><strong>El sistema es inestable, la fila crece sin límite.</strong>
@@ -375,28 +377,7 @@ function graficoPn(e, a) {
 /* ---------- Optimización del número de cajas ---------- */
 
 function tarjetaOptimizacion(e, o) {
-  const opt = o.filas.find((f) => f.s === o.s_optimo);
-  const actual = o.filas.find((f) => f.s === e.s);
   const conK = e.K !== null;
-
-  let recomendacion;
-  if (!opt) {
-    recomendacion = `<div class="aviso aviso-peligro">${ico('alert-triangle')} <div>Ni con ${o.s_max} cajas el sistema es estable. Revisa λ o el tiempo de atención.</div></div>`;
-  } else {
-    const partes = [`Con <strong>${opt.s} caja${opt.s > 1 ? 's' : ''}</strong> el cliente espera <strong>${fmtTiempo(opt.Wq)}</strong> en promedio en la fila
-      y el costo total es el menor: <strong>${fmtBs(opt.costo.total)}/h</strong>
-      (cajeros ${fmtBs(opt.costo.cajeros)} + espera ${fmtBs(opt.costo.espera)}).`];
-    if (actual?.valido && actual.s !== opt.s) {
-      partes.push(`Hoy se usan ${actual.s} caja${actual.s > 1 ? 's' : ''}: cuesta ${fmtBs(actual.costo.total)}/h, es decir
-        <strong>${fmtBs(actual.costo.total - opt.costo.total)}/h más</strong> que la configuración óptima.`);
-    } else if (actual && !actual.valido) {
-      partes.push(`Con las ${actual.s} caja${actual.s > 1 ? 's' : ''} actuales el sistema es inestable: hay que abrir más cajas.`);
-    } else if (actual?.s === opt.s) {
-      partes.push('La configuración actual ya es la óptima.');
-    }
-    if (opt.s === o.s_max) partes.push(`El óptimo está en el límite de la tabla (${o.s_max} cajas): podría convenir evaluar más cajas.`);
-    recomendacion = `<div class="conclusion">${ico('check-circle-2')} ${partes.join(' ')}</div>`;
-  }
 
   return `
     <div class="card seccion">
@@ -434,7 +415,6 @@ function tarjetaOptimizacion(e, o) {
           </tbody>
         </table>
       </div>
-      ${recomendacion}
       <div class="grid grid-2 grid-costos seccion">
         <div>
           <h3>Costo por cantidad de cajas</h3>
@@ -445,6 +425,39 @@ function tarjetaOptimizacion(e, o) {
           'Más cajas aumentan el costo de personal pero reducen el número de clientes en el sistema (L) y su costo de espera. El óptimo equilibra ambos.')}
       </div>
     </div>`;
+}
+
+function tarjetaConclusionColas(e, o) {
+  const opt = o.filas.find((fila) => fila.s === o.s_optimo);
+  if (!opt) {
+    return `<section class="card tarjeta-conclusion urgente">
+      ${ico('alert-triangle')}
+      <div><h3>Conclusión</h3><p>No se encontró una configuración estable entre 1 y ${o.s_max} cajas.
+        Revisa la tasa de llegadas o el tiempo de atención antes de decidir cuántas cajas operar.</p></div>
+    </section>`;
+  }
+
+  const actual = o.filas.find((fila) => fila.s === e.s);
+  const partes = [`Para la hora pico, opera con <strong>${opt.s} caja${opt.s > 1 ? 's' : ''}</strong>.
+    La espera promedio en la fila será de <strong>${fmtTiempo(opt.Wq)}</strong> y el costo total estimado
+    será de <strong>${fmtBs(opt.costo.total)}/h</strong> (cajas: ${fmtBs(opt.costo.cajeros)}/h; espera: ${fmtBs(opt.costo.espera)}/h).`];
+
+  if (actual?.valido && actual.s !== opt.s) {
+    partes.push(`Con las ${actual.s} cajas actuales, el costo es ${fmtBs(actual.costo.total)}/h,
+      ${fmtBs(actual.costo.total - opt.costo.total)}/h más que la recomendación.`);
+  } else if (actual && !actual.valido) {
+    partes.push(`La configuración actual de ${actual.s} caja${actual.s > 1 ? 's' : ''} es inestable.`);
+  } else if (actual?.s === opt.s) {
+    partes.push('La configuración actual ya coincide con la recomendación.');
+  }
+  if (opt.s === o.s_max) {
+    partes.push(`La recomendación está en el límite evaluado (${o.s_max} cajas); podría convenir analizar una capacidad mayor.`);
+  }
+
+  return `<section class="card tarjeta-conclusion">
+    ${ico('lightbulb')}
+    <div><h3>Conclusión para la hora pico</h3><p>${partes.join(' ')}</p></div>
+  </section>`;
 }
 
 function graficoCostos(e, o) {

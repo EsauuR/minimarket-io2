@@ -93,8 +93,8 @@ function sembrarDatos(db, { forzar = false } = {}) {
 
   const tx = db.transaction(() => {
     db.exec(`
-      DELETE FROM ventas; DELETE FROM productos; DELETE FROM config_caja;
-      DELETE FROM sqlite_sequence WHERE name IN ('ventas', 'productos', 'config_caja');
+      DELETE FROM ventas; DELETE FROM tickets; DELETE FROM productos; DELETE FROM config_caja;
+      DELETE FROM sqlite_sequence WHERE name IN ('tickets', 'ventas', 'productos', 'config_caja');
     `);
 
     const insProd = db.prepare(`
@@ -103,9 +103,14 @@ function sembrarDatos(db, { forzar = false } = {}) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const ids = PRODUCTOS.map((p) => Number(insProd.run(...p).lastInsertRowid));
 
-    const insVenta = db.prepare(
-      'INSERT INTO ventas (producto_id, cantidad, precio_unitario, fecha_hora) VALUES (@producto_id, @cantidad, @precio_unitario, @fecha_hora)');
-    for (const v of generarVentas(ids, PRODUCTOS.map((p) => p[8]), PRODUCTOS.map((p) => p[4]))) insVenta.run(v);
+    const insTicket = db.prepare('INSERT INTO tickets (fecha_hora) VALUES (@fecha_hora)');
+    const insVenta = db.prepare(`
+      INSERT INTO ventas (ticket_id, producto_id, cantidad, precio_unitario, fecha_hora)
+      VALUES (@ticket_id, @producto_id, @cantidad, @precio_unitario, @fecha_hora)`);
+    for (const venta of generarVentas(ids, PRODUCTOS.map((p) => p[8]), PRODUCTOS.map((p) => p[4]))) {
+      const ticket_id = Number(insTicket.run(venta).lastInsertRowid);
+      insVenta.run({ ...venta, ticket_id });
+    }
 
     db.prepare(`
       INSERT INTO config_caja (num_cajas, tiempo_atencion_min, capacidad_maxima,

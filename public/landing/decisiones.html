@@ -1,0 +1,83 @@
+<!-- ================= DECISIONES ================= -->
+<section class="landing-section landing-modules landing-modules-tinted" id="decisiones" data-landing-view="decisiones" hidden>
+  <div class="landing-section-heading">
+    <span class="landing-eyebrow">03 · Decide</span>
+    <h2>Decisiones cuando la demanda es incierta</h2>
+    <p>Compara cantidades de pedido frente a varios niveles posibles de demanda. La matriz parte de las ventas y del stock del producto para mostrar el resultado de caja de cada alternativa.</p>
+  </div>
+
+  <div class="landing-module-card">
+    <div class="landing-module-icon"><i data-lucide="git-branch"></i></div>
+    <div>
+      <h3>Una matriz para ordenar las opciones</h3>
+      <p>Las filas representan pedidos pequeño, medio y grande; las columnas, demanda baja, normal y alta. Cada celda muestra ingresos de venta menos el costo de las unidades nuevas del pedido.</p>
+      <ul>
+        <li><i data-lucide="check"></i> Las sugerencias usan las ventas recientes; puedes ajustarlas si esperas una temporada o promoción.</li>
+        <li><i data-lucide="check"></i> Elige un criterio sin probabilidades o asigna probabilidades para calcular el VME.</li>
+        <li><i data-lucide="check"></i> La fila recomendada se resalta y el VME muestra su árbol de decisión.</li>
+      </ul>
+    </div>
+    <span class="landing-module-tag">Teoría de decisiones</span>
+  </div>
+
+  <div class="landing-section-heading">
+    <span class="landing-eyebrow">Sin probabilidades</span>
+    <h2>Criterios bajo incertidumbre</h2>
+    <p>Cuando no sabes qué nivel de demanda ocurrirá, cada criterio expresa una forma distinta de valorar los mejores y peores resultados.</p>
+  </div>
+  <div class="landing-models">
+    <article class="landing-model">
+      <span class="landing-model-kicker">Optimista</span>
+      <h3>Maximax</h3>
+      <p>Busca el mejor resultado de cada pedido y elige el mayor. Es una postura que apuesta por el escenario más favorable.</p>
+      <div class="landing-equation"><span>Mejor resultado posible</span><div class="tex" data-tex="\max_i\left(\max_j a_{ij}\right)"></div></div>
+    </article>
+    <article class="landing-model">
+      <span class="landing-model-kicker">Prudente · Wald</span>
+      <h3>Maximin</h3>
+      <p>Toma el peor resultado de cada pedido y elige el menos desfavorable. Es la opción conservadora cuando se comparan resultados de caja.</p>
+      <div class="landing-equation"><span>Mejor de los peores resultados</span><div class="tex" data-tex="\max_i\left(\min_j a_{ij}\right)"></div></div>
+    </article>
+    <article class="landing-model">
+      <span class="landing-model-kicker">Optimismo ponderado</span>
+      <h3>Hurwicz</h3>
+      <p>Combina el mejor y el peor resultado. Ajusta α entre 0 (más prudente) y 1 (más optimista); por defecto el sistema propone α = 0.5.</p>
+      <div class="landing-equation"><span>Valor por pedido</span><div class="tex" data-tex="H_i=\alpha\max_j(a_{ij})+(1-\alpha)\min_j(a_{ij})"></div></div>
+    </article>
+    <article class="landing-model">
+      <span class="landing-model-kicker">Escenarios igualmente posibles</span>
+      <h3>Laplace</h3>
+      <p>Promedia los resultados de todos los niveles de demanda, suponiendo que cada uno tiene la misma posibilidad.</p>
+      <div class="landing-equation"><span>Promedio de resultados</span><div class="tex" data-tex="L_i=\frac{1}{n}\sum_{j=1}^{n}a_{ij}"></div></div>
+    </article>
+    <article class="landing-model">
+      <span class="landing-model-kicker">Minimax arrepentimiento</span>
+      <h3>Savage</h3>
+      <p>Mide cuánto se deja de ganar frente al mejor pedido para cada demanda. Elige la alternativa cuyo peor arrepentimiento sea menor.</p>
+      <div class="landing-equation"><span>Arrepentimiento por escenario</span><div class="tex" data-tex="R_{ij}=\max_k(a_{kj})-a_{ij}"></div></div>
+      <div class="landing-equation"><span>Criterio de Savage</span><div class="tex" data-tex="\min_i\left(\max_j R_{ij}\right)"></div></div>
+    </article>
+  </div>
+  <p class="landing-model-note"><i data-lucide="info"></i> a<sub>ij</sub>: resultado de caja del pedido i si ocurre la demanda j. Maximin/Maximax se aplican porque la matriz compara resultados, no costos; Savage minimiza el arrepentimiento.</p>
+
+  <div class="landing-section-heading">
+    <span class="landing-eyebrow">Con probabilidades</span>
+    <h2>VME y árbol de decisión</h2>
+    <p>Si puedes estimar la posibilidad de cada demanda, el valor monetario esperado pondera sus resultados y permite comparar pedidos bajo riesgo.</p>
+  </div>
+  <div class="landing-models">
+    <article class="landing-model">
+      <span class="landing-model-kicker">Valor esperado</span>
+      <h3>VME de cada pedido</h3>
+      <p>Multiplica el resultado de cada escenario por su probabilidad y suma los valores. Se recomienda el pedido con el VME más alto.</p>
+      <div class="landing-equation"><span>Valor monetario esperado</span><div class="tex" data-tex="VME_i=\sum_{j=1}^{n}p_j\,a_{ij},\qquad \sum_{j=1}^{n}p_j=1"></div></div>
+    </article>
+    <article class="landing-model">
+      <span class="landing-model-kicker">Lectura visual</span>
+      <h3>Árbol de decisión</h3>
+      <p>El cuadrado representa la elección del pedido; desde cada alternativa, el nodo circular abre las demandas posibles. Las hojas muestran probabilidad y resultado, y el VME resume cada rama.</p>
+      <div class="landing-equation"><span>Resultado de una rama</span><div class="tex" data-tex="p_j\times a_{ij}"></div></div>
+    </article>
+  </div>
+  <p class="landing-model-note"><i data-lucide="info"></i> En la pantalla Decisiones puedes modificar las probabilidades; deben sumar 100%. Si no se conoce una distribución, usa uno de los criterios de incertidumbre.</p>
+</section>
