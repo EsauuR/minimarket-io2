@@ -16,6 +16,7 @@ const TITULOS = {
   dashboard: ['Inicio', 'Dashboard'],
   inventarios: ['Inventario', 'Inventarios'],
   caja: ['Caja / Ventas', 'Caja / Ventas'],
+  pedidos: ['Pedidos', 'Pedidos'],
   colas: ['Atención en caja', 'Colas'],
   acerca: ['Acerca del proyecto', 'Acerca del proyecto'],
 };

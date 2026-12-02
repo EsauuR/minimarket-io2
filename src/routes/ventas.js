@@ -10,7 +10,7 @@ router.get('/', (req, res) => {
 
 router.get('/hoy', (req, res) => res.json(ventas.ventasDeHoy()));
 
-// Registrar venta (descuenta stock)
+// Registrar venta (carrito). Body: { items: [{ producto_id, cantidad }] } · descuenta stock
 router.post('/', (req, res) => res.status(201).json(ventas.registrar(req.body || {})));
 
 // Demanda real a partir de las ventas: ?dias=30
@@ -24,5 +24,8 @@ router.post('/demanda/actualizar', (req, res) => {
 
 // Tasa de llegadas λ por hora: ?dias=30 · opcional &dia=0..6 (0 = domingo) para un día de la semana
 router.get('/llegadas', (req, res) => res.json(ventas.llegadasPorHora(req.query.dias, req.query.dia)));
+
+// Comprobante de una venta
+router.get('/:id', (req, res) => res.json(ventas.obtener(req.params.id)));
 
 module.exports = router;

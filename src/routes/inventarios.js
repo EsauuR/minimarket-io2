@@ -1,9 +1,10 @@
 const router = require('express').Router();
 const productos = require('../services/productos');
 const inv = require('../services/inventarios');
+const pedidos = require('../services/pedidos');
 
-// Análisis EOQ de todos los productos (incluye alerta PEDIR YA)
-router.get('/', (req, res) => res.json(productos.listar().map(inv.analizarProducto)));
+// Análisis EOQ de todos los productos (incluye alerta PEDIR YA y el pedido pendiente, si hay)
+router.get('/', (req, res) => res.json(pedidos.conPendientes(productos.listar().map(inv.analizarProducto))));
 
 // Curva de costos en función de Q para un producto
 router.get('/:id/curva', (req, res) => {

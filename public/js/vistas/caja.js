@@ -5,7 +5,8 @@
 const caja = {
   tab: 'pos',
   productos: [],
-  posProducto: null,                       // id seleccionado en el punto de venta
+  carrito: new Map(),                      // venta en curso: producto_id → cantidad
+  busqueda: '',                            // texto del buscador de productos
   filtros: { desde: '', hasta: '', producto_id: '' },
   dias: 30,                                // período de observación (demanda y λ)
   horaSel: null,                           // hora seleccionada en el gráfico de λ
@@ -69,144 +70,296 @@ function fmtFecha(iso) {
 }
 
 /* ============================================================
-   1. Punto de venta
+   1. Punto de venta con carrito
+   Una venta (carrito completo) = un cliente atendido en caja.
    ============================================================ */
+
+const enCarrito = (id) => caja.carrito.get(id) || 0;
 
 async function tabPos(panel) {
   const [productos, hoy] = await Promise.all([api('/inventarios'), api('/ventas/hoy')]);
   caja.productos = productos;
-  if (!productos.some((p) => p.id === caja.posProducto && p.stock_actual > 0)) {
-    caja.posProducto = (productos.find((p) => p.stock_actual > 0) || productos[0])?.id ?? null;
+  // Quita del carrito lo que ya no existe y ajusta a lo que hay en stock
+  for (const [id, cant] of caja.carrito) {
+    const p = productos.find((x) => x.id === id);
+    if (!p || p.stock_actual === 0) caja.carrito.delete(id);
+    else if (cant > p.stock_actual) caja.carrito.set(id, p.stock_actual);
   }
 
   panel.innerHTML = `
     <div class="grid grid-pos">
-      <form class="card" id="formVenta" novalidate>
-        <h2>Nueva venta</h2>
-        <p class="sub">Cada venta registrada cuenta como un cliente atendido en caja.</p>
-
-        <label class="campo">
-          <span>Producto</span>
-          <select name="producto_id" id="posProducto" class="select select-ancho">
-            ${productos.map((p) => `<option value="${p.id}" ${p.id === caja.posProducto ? 'selected' : ''}
-                ${p.stock_actual === 0 ? 'disabled' : ''}>${esc(p.nombre)} — stock ${fmtNum(p.stock_actual)}${p.stock_actual === 0 ? ' (agotado)' : ''}</option>`).join('')}
-          </select>
-          <small class="error" data-error="producto_id"></small>
-        </label>
-
-        <div id="posInfo"></div>
-
-        <label class="campo">
-          <span>Cantidad</span>
-          <div class="stepper">
-            <button type="button" class="btn" data-paso="-1" aria-label="Restar uno">−</button>
-            <input name="cantidad" id="posCantidad" type="number" min="1" step="1" value="1" inputmode="numeric" />
-            <button type="button" class="btn" data-paso="1" aria-label="Sumar uno">+</button>
-          </div>
-          <small class="error" data-error="cantidad"></small>
-        </label>
-
-        <div class="pos-total"><span>Importe (a costo)</span><strong id="posImporte">—</strong></div>
-        <button type="submit" class="btn btn-primario btn-grande" id="btnVender">${ico('check')} Registrar venta</button>
-        <div id="posAviso"></div>
-      </form>
-
       <div class="card">
         <div class="card-header">
-          <div><h2>Ventas de hoy</h2><p class="sub" id="hoyResumen"></p></div>
+          <div>
+            <h2>Productos</h2>
+            <p class="sub">Busca por nombre o categoría y toca un producto para agregarlo.</p>
+          </div>
         </div>
-        <div id="listaHoy"></div>
+        <label class="buscador">
+          ${ico('search')}
+          <input id="posBuscar" type="search" placeholder="Buscar producto…" autocomplete="off" value="${esc(caja.busqueda)}"
+                 aria-label="Buscar producto por nombre" />
+        </label>
+        <ul class="pos-lista" id="posLista"></ul>
       </div>
+
+      <div class="card carrito" id="carrito"></div>
+    </div>
+
+    <div id="posAviso"></div>
+
+    <div class="card seccion">
+      <div class="card-header">
+        <div><h2>Ventas de hoy</h2><p class="sub" id="hoyResumen"></p></div>
+      </div>
+      <div id="listaHoy"></div>
     </div>`;
 
-  const $sel = document.getElementById('posProducto');
-  const $cant = document.getElementById('posCantidad');
-
-  const actualizarInfo = () => {
-    const p = caja.productos.find((x) => x.id === Number($sel.value));
-    caja.posProducto = p?.id ?? null;
-    document.getElementById('posInfo').innerHTML = p ? `
-      <div class="pos-info">
-        <div><span>Stock</span><strong>${fmtNum(p.stock_actual)} u</strong></div>
-        ${esSimple()
-          ? `<div><span>Pedir cuando queden ${ayuda('reorden')}</span><strong>${fmtNum(pedirCuando(p))} u</strong></div>`
-          : `<div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>`}
-        <div><span>Costo unitario</span><strong>${fmtBs(p.costo_unitario)}</strong></div>
-        <div><span>Estado</span>${badgeEstado(p)}</div>
-      </div>` : '';
-    $cant.max = p ? p.stock_actual : '';
-    const n = Number($cant.value);
-    document.getElementById('posImporte').textContent =
-      p && Number.isInteger(n) && n > 0 ? fmtBs(n * p.costo_unitario) : '—';
-  };
-
-  $sel.addEventListener('change', () => { limpiarErroresForm(panel); actualizarInfo(); });
-  $cant.addEventListener('input', () => { limpiarErroresForm(panel); actualizarInfo(); });
-  panel.querySelectorAll('[data-paso]').forEach((b) => b.addEventListener('click', () => {
-    $cant.value = Math.max(1, (parseInt($cant.value, 10) || 0) + Number(b.dataset.paso));
-    actualizarInfo();
-  }));
-
-  document.getElementById('formVenta').addEventListener('submit', async (e) => {
+  const $buscar = document.getElementById('posBuscar');
+  $buscar.addEventListener('input', () => { caja.busqueda = $buscar.value; renderListaPos(); });
+  $buscar.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
     e.preventDefault();
-    limpiarErroresForm(panel);
-    const p = caja.productos.find((x) => x.id === Number($sel.value));
-    const cantidad = Number($cant.value);
-
-    // Validación en el navegador (el servidor vuelve a validar)
-    if (!p) return mostrarErrorCampo(panel, 'producto_id', 'Selecciona un producto.');
-    if (!Number.isInteger(cantidad) || cantidad < 1) return mostrarErrorCampo(panel, 'cantidad', 'La cantidad debe ser un entero mayor o igual a 1.');
-    if (cantidad > p.stock_actual) {
-      return mostrarErrorCampo(panel, 'cantidad', `Stock insuficiente: solo hay ${p.stock_actual} unidad(es) de ${p.nombre}.`);
-    }
-
-    const btn = document.getElementById('btnVender');
-    btn.disabled = true;
-    try {
-      const r = await api('/ventas', { method: 'POST', body: { producto_id: p.id, cantidad } });
-      toast(`Venta registrada: ${r.venta.cantidad} × ${r.venta.producto}`);
-      Object.assign(p, r.producto);                              // stock, R y estado nuevos
-      $sel.selectedOptions[0].textContent = `${p.nombre} — stock ${fmtNum(p.stock_actual)}${p.stock_actual === 0 ? ' (agotado)' : ''}`;
-      if (p.stock_actual === 0) $sel.selectedOptions[0].disabled = true;
-      $cant.value = 1;
-      actualizarInfo();
-      document.getElementById('posAviso').innerHTML = p.pedir_ya && esSimple() ? `
-        <div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div><strong>Pedir ya:</strong> ${esc(p.nombre)}: quedan
-          ${fmtNum(p.stock_actual)}, pide ${fmtEntero(p.eoq.Q)} unidades.
-          <a href="#/inventarios">Ver inventario →</a></div></div>` : p.pedir_ya ? `
-        <div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div><strong>PEDIR YA:</strong> ${esc(p.nombre)} quedó con
-          ${fmtNum(p.stock_actual)} u, que es ≤ R = ${fmt(p.eoq.R, 1)} u. Conviene pedir Q* ≈ ${fmtNum(Math.round(p.eoq.Q))} u.
-          <a href="#/inventarios">Ver inventarios →</a></div></div>` : '';
-      renderHoy(await api('/ventas/hoy'));
-    } catch (err) {
-      const errores = err.errores || {};
-      if (Object.keys(errores).length) Object.entries(errores).forEach(([k, m]) => mostrarErrorCampo(panel, k, m));
-      else toast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
-    }
+    const primero = document.querySelector('#posLista [data-agregar]:not([disabled])');
+    if (primero) primero.click();
   });
 
-  actualizarInfo();
+  renderListaPos();
+  renderCarrito();
   renderHoy(hoy);
 }
 
+function productosFiltrados() {
+  const q = caja.busqueda.trim().toLocaleLowerCase('es')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const norm = (t) => t.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return caja.productos.filter((p) => !q || norm(p.nombre).includes(q) || norm(p.categoria).includes(q));
+}
+
+function renderListaPos() {
+  const lista = productosFiltrados();
+  const $lista = document.getElementById('posLista');
+  if (!$lista) return;
+  $lista.innerHTML = lista.length ? lista.map((p) => {
+    const disponible = p.stock_actual - enCarrito(p.id);
+    return `
+      <li>
+        <button type="button" class="pos-item" data-agregar="${p.id}" ${disponible <= 0 ? 'disabled' : ''}
+                aria-label="Agregar ${esc(p.nombre)} al carrito">
+          <span class="pos-item-info">
+            <strong>${esc(p.nombre)}</strong>
+            <small>${esc(p.categoria)} · ${p.stock_actual === 0 ? '<span class="texto-peligro">agotado</span>'
+              : `quedan ${fmtNum(p.stock_actual)}`}${enCarrito(p.id) ? ` · ${enCarrito(p.id)} en el carrito` : ''}</small>
+          </span>
+          <span class="pos-item-precio">${fmtBs(p.precio_venta)}</span>
+          <span class="pos-item-mas">${ico('plus')}</span>
+        </button>
+      </li>`;
+  }).join('') : `<li>${estadoVacio({ icono: 'search-x', titulo: 'No se encontró ningún producto',
+    texto: `No hay productos que coincidan con «${esc(caja.busqueda)}».` })}</li>`;
+  $lista.querySelectorAll('[data-agregar]').forEach((b) => b.addEventListener('click', () => agregarAlCarrito(Number(b.dataset.agregar))));
+}
+
+function agregarAlCarrito(id, n = 1) {
+  const p = caja.productos.find((x) => x.id === id);
+  if (!p) return;
+  const nueva = enCarrito(id) + n;
+  if (nueva > p.stock_actual) {
+    toast(`Solo quedan ${p.stock_actual} unidad(es) de ${p.nombre}`, 'error');
+    return;
+  }
+  if (nueva <= 0) caja.carrito.delete(id); else caja.carrito.set(id, nueva);
+  renderCarrito();
+  renderListaPos();
+}
+
+function fijarCantidad(id, valor) {
+  const p = caja.productos.find((x) => x.id === id);
+  const n = valor === '' ? NaN : Number(valor);
+  if (!Number.isInteger(n) || n < 1) {
+    toast('La cantidad debe ser un número entero de 1 o más. Para sacarlo, usa la X.', 'error');
+  } else if (n > p.stock_actual) {
+    toast(`Solo quedan ${p.stock_actual} unidad(es) de ${p.nombre}`, 'error');
+    caja.carrito.set(id, p.stock_actual);
+  } else {
+    caja.carrito.set(id, n);
+  }
+  renderCarrito();
+  renderListaPos();
+}
+
+function totalesCarrito() {
+  let total = 0, ganancia = 0, unidades = 0;
+  for (const [id, cant] of caja.carrito) {
+    const p = caja.productos.find((x) => x.id === id);
+    total += cant * p.precio_venta;
+    ganancia += cant * (p.precio_venta - p.costo_unitario);
+    unidades += cant;
+  }
+  return { total, ganancia, unidades };
+}
+
+function renderCarrito() {
+  const cont = document.getElementById('carrito');
+  if (!cont) return;
+  const lineas = [...caja.carrito].map(([id, cant]) => ({ p: caja.productos.find((x) => x.id === id), cant }));
+  const t = totalesCarrito();
+
+  cont.innerHTML = `
+    <div class="card-header">
+      <div>
+        <h2>${ico('shopping-cart')} Venta actual</h2>
+        <p class="sub">${S('Toda la venta cuenta como un cliente atendido.', 'Una venta (carrito) = un cliente para el cálculo de llegadas λ.')}</p>
+      </div>
+      ${lineas.length ? `<button type="button" class="btn btn-chico btn-fantasma" id="btnVaciar">${ico('trash-2')} Vaciar</button>` : ''}
+    </div>
+    ${lineas.length ? `
+    <ul class="carrito-lista">
+      ${lineas.map(({ p, cant }) => `
+        <li class="carrito-item">
+          <div class="carrito-nombre">
+            <strong>${esc(p.nombre)}</strong>
+            <small>${fmtBs(p.precio_venta)} c/u</small>
+          </div>
+          <div class="stepper stepper-chico">
+            <button type="button" class="btn" data-menos="${p.id}" aria-label="Uno menos de ${esc(p.nombre)}">−</button>
+            <input type="number" min="1" max="${p.stock_actual}" step="1" inputmode="numeric" value="${cant}"
+                   data-cant="${p.id}" aria-label="Cantidad de ${esc(p.nombre)}" />
+            <button type="button" class="btn" data-mas="${p.id}" aria-label="Uno más de ${esc(p.nombre)}" ${cant >= p.stock_actual ? 'disabled' : ''}>+</button>
+          </div>
+          <strong class="carrito-subtotal">${fmtBs(cant * p.precio_venta)}</strong>
+          <button type="button" class="btn-icono peligro" data-quitar="${p.id}" aria-label="Quitar ${esc(p.nombre)}" title="Quitar">${ico('x')}</button>
+        </li>`).join('')}
+    </ul>
+    <div class="carrito-totales">
+      <div><span>${fmtNum(t.unidades)} unidad${t.unidades === 1 ? '' : 'es'}</span><span>Ganancia ${ayuda('ganancia')} <strong class="texto-ok">${fmtBs(t.ganancia)}</strong></span></div>
+      <div class="carrito-total"><span>Total a cobrar</span><strong>${fmtBs(t.total)}</strong></div>
+    </div>
+    <button type="button" class="btn btn-primario btn-grande btn-bloque" id="btnCobrar">${ico('check')} Cobrar ${fmtBs(t.total)}</button>`
+    : estadoVacio({ icono: 'shopping-cart', titulo: 'El carrito está vacío', texto: 'Toca un producto de la lista para agregarlo.' })}`;
+
+  cont.querySelectorAll('[data-mas]').forEach((b) => b.addEventListener('click', () => agregarAlCarrito(Number(b.dataset.mas))));
+  cont.querySelectorAll('[data-menos]').forEach((b) => b.addEventListener('click', () => agregarAlCarrito(Number(b.dataset.menos), -1)));
+  cont.querySelectorAll('[data-quitar]').forEach((b) => b.addEventListener('click', () => {
+    caja.carrito.delete(Number(b.dataset.quitar));
+    renderCarrito();
+    renderListaPos();
+  }));
+  cont.querySelectorAll('[data-cant]').forEach((i) => i.addEventListener('change', () => fijarCantidad(Number(i.dataset.cant), i.value)));
+  document.getElementById('btnVaciar')?.addEventListener('click', async () => {
+    const ok = await confirmar({ titulo: 'Vaciar el carrito', mensaje: '<p>¿Quitar todos los productos de la venta actual?</p>', textoOk: 'Vaciar', peligro: true, icono: 'trash-2' });
+    if (!ok) return;
+    caja.carrito.clear();
+    renderCarrito();
+    renderListaPos();
+  });
+  document.getElementById('btnCobrar')?.addEventListener('click', cobrar);
+}
+
+async function cobrar() {
+  const btn = document.getElementById('btnCobrar');
+  const items = [...caja.carrito].map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
+  if (!items.length) return toast('Agrega al menos un producto a la venta', 'error');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Registrando…';
+  try {
+    const r = await api('/ventas', { method: 'POST', body: { items } });
+    caja.carrito.clear();
+    // Stock, R y estado nuevos de los productos vendidos
+    r.productos.forEach((np) => Object.assign(caja.productos.find((x) => x.id === np.id) || {}, np));
+    renderCarrito();
+    renderListaPos();
+    avisosTrasVenta(r.productos);
+    mostrarComprobante(r.venta);
+    renderHoy(await api('/ventas/hoy'));
+  } catch (err) {
+    toast(err.message, 'error');
+    // Si cambió el stock (otra caja vendió), se recarga la lista
+    if (err.status === 400 || err.status === 404) {
+      caja.productos = await api('/inventarios');
+      renderListaPos();
+      renderCarrito();
+    } else if (btn.isConnected) {
+      btn.disabled = false;
+    }
+  }
+}
+
+/** Avisa qué productos llegaron a su punto de pedido con esta venta. */
+function avisosTrasVenta(productos) {
+  const cont = document.getElementById('posAviso');
+  const bajos = productos.filter((p) => p.pedir_ya && !caja.productos.find((x) => x.id === p.id)?.pedido_pendiente);
+  cont.innerHTML = bajos.length ? `
+    <div class="aviso aviso-peligro seccion">${ico('alert-triangle')}
+      <div>${bajos.map((p) => esSimple()
+        ? `<strong>Pedir ya:</strong> ${esc(p.nombre)}: quedan ${fmtNum(p.stock_actual)}, pide ${fmtEntero(p.eoq.Q)} unidades.`
+        : `<strong>PEDIR YA:</strong> ${esc(p.nombre)} quedó con ${fmtNum(p.stock_actual)} u ≤ R = ${fmt(p.eoq.R, 1)} u. Conviene pedir Q* ≈ ${fmtNum(Math.round(p.eoq.Q))} u.`).join('<br>')}
+        <div class="acciones-fila sin-margen" style="margin-top:8px">
+          ${bajos.map((p) => `<button class="btn btn-chico btn-primario" data-pedir="${p.id}">${ico('truck')} Registrar pedido de ${esc(p.nombre)}</button>`).join('')}
+        </div>
+      </div>
+    </div>` : '';
+  cont.querySelectorAll('[data-pedir]').forEach((b) => b.addEventListener('click', () => {
+    const p = caja.productos.find((x) => x.id === Number(b.dataset.pedir));
+    registrarPedido(p, () => { cont.innerHTML = ''; return api('/inventarios').then((l) => { caja.productos = l; }); });
+  }));
+}
+
+/** Comprobante simple de la venta (se puede imprimir). */
+function mostrarComprobante(v) {
+  const m = abrirModal(`
+    <div class="modal-header"><h3>${ico('receipt')} Venta registrada</h3>
+      <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar">${ico('x')}</button></div>
+    <div class="modal-body">
+      <div class="comprobante" id="comprobante">
+        <div class="comprobante-cabecera">
+          <strong>Minimarket</strong>
+          <span>Comprobante de venta N° ${v.id}</span>
+          <span>${fmtFechaHora(v.fecha_hora)}</span>
+        </div>
+        <table class="comprobante-tabla">
+          <thead><tr><th class="num">Cant.</th><th>Producto</th><th class="num">P. unit.</th><th class="num">Subtotal</th></tr></thead>
+          <tbody>
+            ${v.items.map((i) => `<tr><td class="num">${i.cantidad}</td><td>${esc(i.producto)}</td>
+              <td class="num">${fmtBs(i.precio_unitario)}</td><td class="num">${fmtBs(i.subtotal)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        <div class="comprobante-total"><span>TOTAL</span><strong>${fmtBs(v.total)}</strong></div>
+        <p class="comprobante-pie">${fmtNum(v.unidades)} unidad${v.unidades === 1 ? '' : 'es'} · ¡Gracias por su compra!</p>
+      </div>
+      <p class="formula-nota no-imprimir">${ico('trending-up')} Ganancia de esta venta: <strong class="texto-ok">${fmtBs(v.ganancia)}</strong> (no aparece al imprimir).</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" id="btnImprimir">${ico('printer')} Imprimir</button>
+      <button type="button" class="btn btn-primario" data-cerrar>${ico('plus')} Nueva venta</button>
+    </div>`);
+  m.querySelector('#btnImprimir').addEventListener('click', () => window.print());
+  m.querySelector('.modal-footer .btn-primario').focus();
+}
+
+async function verComprobante(id) {
+  try { mostrarComprobante(await api(`/ventas/${id}`)); } catch (err) { toast(err.message, 'error'); }
+}
+
 function renderHoy({ ventas, resumen }) {
-  document.getElementById('hoyResumen').textContent =
-    `${fmtNum(resumen.transacciones)} cliente(s) · ${fmtNum(resumen.unidades)} unidades · ${fmtBs(resumen.importe)}`;
+  document.getElementById('hoyResumen').innerHTML =
+    `${fmtNum(resumen.transacciones)} cliente${resumen.transacciones === 1 ? '' : 's'} · ${fmtNum(resumen.unidades)} unidades ·
+     vendido ${fmtBs(resumen.importe)} · ganancia <strong class="texto-ok">${fmtBs(resumen.ganancia)}</strong>`;
   document.getElementById('listaHoy').innerHTML = ventas.length ? `
     <div class="tabla-wrap">
-      <table>
-        <thead><tr><th>Hora</th><th>Producto</th><th class="num">Cant.</th><th class="num">Importe</th></tr></thead>
+      <table class="tabla-click">
+        <thead><tr><th>Hora</th><th>Productos</th><th class="num">Total</th><th class="num">Ganancia</th><th class="acciones"></th></tr></thead>
         <tbody>
-          ${ventas.map((v) => `<tr>
-            <td>${v.fecha_hora.slice(11, 16)}</td><td>${esc(v.producto)}</td>
-            <td class="num">${v.cantidad}</td><td class="num">${fmtBs(v.importe)}</td></tr>`).join('')}
+          ${ventas.map((v) => `<tr data-venta="${v.id}">
+            <td>${v.fecha_hora.slice(11, 16)}</td><td class="celda-detalle">${esc(v.detalle)}</td>
+            <td class="num"><strong>${fmtBs(v.total)}</strong></td><td class="num texto-ok">${fmtBs(v.ganancia)}</td>
+            <td class="acciones"><button class="btn-icono" title="Ver comprobante" aria-label="Ver comprobante de la venta ${v.id}">${ico('receipt')}</button></td></tr>`).join('')}
         </tbody>
       </table>
     </div>
     ${resumen.transacciones > ventas.length ? `<p class="formula-nota">Mostrando las últimas ${ventas.length}.</p>` : ''}`
-    : estadoVacio({ icono: 'receipt', titulo: 'Todavía no hay ventas hoy', texto: 'Registra la primera venta con el formulario.' });
+    : estadoVacio({ icono: 'receipt', titulo: 'Todavía no hay ventas hoy', texto: 'Agrega productos al carrito y cobra la primera venta.' });
+  document.querySelectorAll('#listaHoy [data-venta]').forEach((tr) => tr.addEventListener('click', () => verComprobante(Number(tr.dataset.venta))));
 }
 
 /* ============================================================
@@ -218,10 +371,10 @@ async function tabHistorial(panel) {
   const f = caja.filtros;
 
   panel.innerHTML = `
-    <form class="card filtros" id="formFiltros">
+    <form class="card filtros" id="formFiltros" novalidate>
       <label class="campo"><span>Desde</span><input type="date" name="desde" value="${esc(f.desde)}" /><small class="error" data-error="desde"></small></label>
       <label class="campo"><span>Hasta</span><input type="date" name="hasta" value="${esc(f.hasta)}" /><small class="error" data-error="hasta"></small></label>
-      <label class="campo"><span>Producto</span>
+      <label class="campo"><span>Con el producto</span>
         <select name="producto_id" class="select select-ancho">
           <option value="">Todos los productos</option>
           ${caja.productos.map((p) => `<option value="${p.id}" ${String(p.id) === String(f.producto_id) ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
@@ -237,7 +390,10 @@ async function tabHistorial(panel) {
   const form = document.getElementById('formFiltros');
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    caja.filtros = Object.fromEntries(new FormData(form));
+    limpiarErroresForm(form);
+    const d = Object.fromEntries(new FormData(form));
+    if (d.desde && d.hasta && d.desde > d.hasta) return mostrarErrorCampo(form, 'hasta', 'La fecha «hasta» debe ser igual o posterior a «desde».');
+    caja.filtros = d;
     cargarHistorial(panel);
   });
   document.getElementById('btnLimpiar').addEventListener('click', () => {
@@ -263,27 +419,30 @@ async function cargarHistorial(panel) {
 
   cont.innerHTML = `
     <div class="grid grid-kpi">
-      <div class="card kpi" style="--color:${COLOR.primario}"><span class="kpi-ico">${ico('users')}</span><span class="kpi-label">Transacciones (clientes)</span><span class="kpi-valor">${fmtNum(resumen.transacciones)}</span></div>
+      <div class="card kpi" style="--color:${COLOR.primario}"><span class="kpi-ico">${ico('users')}</span><span class="kpi-label">${S('Ventas (clientes)', 'Transacciones (clientes)')}</span><span class="kpi-valor">${fmtNum(resumen.transacciones)}</span></div>
       <div class="card kpi" style="--color:${COLOR.morado}"><span class="kpi-ico">${ico('package')}</span><span class="kpi-label">Unidades vendidas</span><span class="kpi-valor">${fmtNum(resumen.unidades)}</span></div>
-      <div class="card kpi" style="--color:var(--warning)"><span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Importe (a costo)</span><span class="kpi-valor">${fmtBs(resumen.importe)}</span></div>
+      <div class="card kpi" style="--color:var(--warning)"><span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Total vendido</span><span class="kpi-valor">${fmtBs(resumen.importe)}</span></div>
+      <div class="card kpi" style="--color:${COLOR.acento}"><span class="kpi-ico">${ico('trending-up')}</span><span class="kpi-label">Ganancia ${ayuda('ganancia')}</span><span class="kpi-valor">${fmtBs(resumen.ganancia)}</span></div>
     </div>
     <div class="card">
       <h2>Ventas</h2>
       <p class="sub">${resumen.transacciones > ventas.length
         ? `Mostrando las ${fmtNum(ventas.length)} más recientes de ${fmtNum(resumen.transacciones)}. Usa los filtros para acotar.`
-        : `${fmtNum(ventas.length)} venta(s).`}</p>
+        : `${fmtNum(ventas.length)} venta(s). Toca una para ver su comprobante.`}</p>
       ${ventas.length ? `
       <div class="tabla-wrap">
-        <table>
-          <thead><tr><th>#</th><th>Fecha y hora</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Importe (a costo)</th></tr></thead>
+        <table class="tabla-click">
+          <thead><tr><th>N°</th><th>Fecha y hora</th><th>Productos</th><th class="num">Unidades</th><th class="num">Total</th><th class="num">Ganancia</th></tr></thead>
           <tbody>
-            ${ventas.map((v) => `<tr>
-              <td>${v.id}</td><td>${fmtFechaHora(v.fecha_hora)}</td><td>${esc(v.producto)}</td>
-              <td class="num">${v.cantidad}</td><td class="num">${fmtBs(v.importe)}</td></tr>`).join('')}
+            ${ventas.map((v) => `<tr data-venta="${v.id}">
+              <td>${v.id}</td><td>${fmtFechaHora(v.fecha_hora)}</td><td class="celda-detalle">${esc(v.detalle)}</td>
+              <td class="num">${v.unidades}</td><td class="num"><strong>${fmtBs(v.total)}</strong></td>
+              <td class="num texto-ok">${fmtBs(v.ganancia)}</td></tr>`).join('')}
           </tbody>
         </table>
       </div>` : estadoVacio({ icono: 'search-x', titulo: 'Sin resultados', texto: 'No hay ventas con estos filtros. Prueba con otro rango de fechas o con otro producto.' })}
     </div>`;
+  cont.querySelectorAll('[data-venta]').forEach((tr) => tr.addEventListener('click', () => verComprobante(Number(tr.dataset.venta))));
 }
 
 /* ============================================================

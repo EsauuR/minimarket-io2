@@ -12,13 +12,13 @@ const PASOS_TOUR = [
   {
     objetivo: '.nav',
     titulo: 'El menú',
-    texto: 'Aquí están las secciones: Inicio (resumen del día), Inventario (qué y cuánto pedir), Caja / Ventas (registrar ventas) y Atención en caja (cuántas cajas abrir).',
+    texto: 'Aquí están las secciones: Inicio (resumen del día), Inventario (qué y cuánto pedir), Caja / Ventas (cobrar con carrito), Pedidos (mercadería en camino) y Atención en caja (cuántas cajas abrir).',
     icono: 'menu',
   },
   {
     objetivo: '#cardReponer',
     titulo: 'Qué hacer hoy',
-    texto: 'En el inicio verás los productos que se están acabando y cuántas unidades pedir. Cuando llegue la mercadería, presiona «Registrar pedido» y se suma a tu stock.',
+    texto: 'En el inicio verás los productos que se están acabando y cuántas unidades pedir. Con «Registrar pedido» lo anotas como pendiente; cuando llegue, márcalo como recibido en Pedidos y se suma a tu stock.',
     icono: 'package-search',
   },
   {

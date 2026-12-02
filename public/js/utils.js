@@ -209,6 +209,8 @@ const GLOSARIO = {
   costoEspera: 'Costo de hacer esperar: cuánto estimas que pierdes por cada hora que un cliente pasa en la fila (molestia, clientes que no vuelven).',
   ocupacion: 'Ocupación: porcentaje del tiempo en que los cajeros están atendiendo a alguien.',
   demandaReal: 'Ventas al año según tus ventas: lo que venderías en un año al ritmo de los últimos días.',
+  ganancia: 'Ganancia: lo que cobraste menos lo que te costó la mercadería vendida (no descuenta sueldos ni alquiler).',
+  precioVenta: 'Precio de venta: lo que cobras al cliente por cada unidad. Debe ser mayor que el precio de compra.',
 };
 
 /** Ícono «?» con una explicación corta. Recibe una clave de GLOSARIO o un texto. */

@@ -72,7 +72,8 @@ async function tabProductos(panel) {
       <div class="aviso aviso-peligro">${ico('alert-triangle')}
         <div><strong>${alertas.length} producto${alertas.length > 1 ? 's' : ''} en punto de reorden:</strong>
           ${alertas.map((p) => esc(p.nombre)).join(', ')}.
-          Su stock actual es menor o igual al punto de reorden R.</div>
+          Su stock actual es menor o igual al punto de reorden R.
+          ${botonesAlertaPedido(alertas)}</div>
       </div>` : ''}
 
     <div class="card">
@@ -103,7 +104,7 @@ async function tabProductos(panel) {
                 <td><div class="celda-producto">${esc(p.nombre)}<span>${esc(p.categoria)}</span></div></td>
                 <td class="num">${fmtNum(p.stock_actual)}</td>
                 <td class="num">${fmt(p.eoq.R, 1)}</td>
-                <td>${badgeEstado(p)}</td>
+                <td>${badgeEstado(p)} ${badgePedido(p)}</td>
                 <td class="num"><strong>${fmt(p.eoq.Q, 1)}</strong></td>
                 <td class="num">${fmt(p.eoq.N, 2)}</td>
                 <td class="num">${fmt(p.eoq.T, 1)}</td>
@@ -125,6 +126,8 @@ async function tabProductos(panel) {
     <div id="detalle"></div>`;
 
   document.getElementById('btnNuevo').addEventListener('click', () => formularioProducto());
+  panel.querySelectorAll('[data-pedir]').forEach((b) => b.addEventListener('click', () =>
+    registrarPedido(inv.productos.find((p) => p.id === Number(b.dataset.pedir)), renderTabInv)));
   document.getElementById('btnNuevoVacio')?.addEventListener('click', () => formularioProducto());
 
   panel.querySelectorAll('tbody tr').forEach((tr) => {
@@ -191,7 +194,8 @@ function productosSimpleHTML(alertas) {
     ${alertas.length ? `
       <div class="aviso aviso-peligro">${ico('alert-triangle')}
         <div><strong>Tienes ${alertas.length} producto${alertas.length > 1 ? 's' : ''} por agotarse:</strong>
-          ${alertas.map((p) => `${esc(p.nombre)} (pide ${fmtEntero(p.eoq.Q)} u)`).join(', ')}.</div>
+          ${alertas.map((p) => `${esc(p.nombre)} (pide ${fmtEntero(p.eoq.Q)} u)`).join(', ')}.
+          ${botonesAlertaPedido(alertas)}</div>
       </div>` : ''}
 
     <div class="card">
@@ -224,7 +228,7 @@ function productosSimpleHTML(alertas) {
                 <td class="num">${fmtEntero(p.eoq.Q)} u</td>
                 <td class="num">cada ${diasTexto(p.eoq.T)}</td>
                 <td class="num">${fmtBsSimple(p.eoq.costos.total)}</td>
-                <td>${badgeEstadoSimple(p)}</td>
+                <td><div class="celda-badges">${badgeEstadoSimple(p)} ${badgePedido(p)}</div></td>
                 <td class="acciones">
                   <button class="btn-icono" data-accion="pedido" title="Registrar pedido recibido" aria-label="Registrar pedido de ${esc(p.nombre)}">
                     ${ico('truck')}
@@ -247,44 +251,97 @@ function productosSimpleHTML(alertas) {
     <p class="formula-nota nota-modo">${ico('graduation-cap')} Las calculadoras avanzadas (faltantes planeados, producción gradual y descuentos por cantidad) están en el <button type="button" class="enlace" data-modo-set="academico">modo académico</button>.</p>`;
 }
 
+/** Botones «Registrar pedido» dentro de la alerta (o «En camino» si ya hay un pedido pendiente). */
+function botonesAlertaPedido(alertas) {
+  return `<div class="acciones-fila sin-margen alerta-acciones">
+    ${alertas.map((p) => p.pedido_pendiente
+      ? badgePedido(p).replace('En camino', `${esc(p.nombre)}: en camino`)
+      : `<button type="button" class="btn btn-chico btn-primario" data-pedir="${p.id}">${ico('truck')} Registrar pedido · ${esc(p.nombre)}</button>`).join('')}
+  </div>`;
+}
+
+/** 'YYYY-MM-DD' de hoy + n días (n se redondea hacia arriba: L = 0,5 → mañana). */
+function fechaMasDias(n) {
+  const f = new Date();
+  f.setDate(f.getDate() + Math.ceil(Number(n) || 0));
+  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+}
+const fmtFechaCorta = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/** Etiqueta «En camino · llega dd/mm» para productos con un pedido pendiente. */
+function badgePedido(p) {
+  const pp = p.pedido_pendiente;
+  if (!pp) return '';
+  return `<a class="badge badge-camino" href="#/pedidos" title="${fmtNum(pp.cantidad)} unidades pedidas">${ico('truck')} En camino · llega ${fmtFechaCorta(pp.fecha_estimada)}</a>`;
+}
+
 /**
- * «Registrar pedido»: cuando llega la mercadería se suman las unidades al stock.
+ * «Registrar pedido»: crea un pedido PENDIENTE con la cantidad sugerida (Q* redondeado, editable),
+ * proveedor opcional y fecha estimada de llegada = hoy + tiempo de entrega L.
+ * Acepta un producto completo o el resumen del dashboard ({ id, nombre, stock, Q, L }).
  * alTerminar se llama después de guardar (para refrescar la vista).
  */
-function registrarPedido(p, alTerminar) {
-  const sugerida = Math.max(1, Math.round(p.Q ?? p.eoq?.Q ?? 1));
+async function registrarPedido(p, alTerminar) {
+  const Q = p.Q ?? p.eoq?.Q;
+  const L = p.L ?? p.tiempo_entrega_dias ?? 0;
   const stock = p.stock ?? p.stock_actual;
+  const sugerida = Math.max(1, Math.round(Q || 1));
+  const hoy = fechaMasDias(0);
+  let proveedores = [];
+  try { proveedores = [...new Set((await api('/pedidos')).map((o) => o.proveedor).filter(Boolean))].sort(); } catch { /* opcional */ }
+
   const m = abrirModal(`
     <form novalidate>
       <div class="modal-header"><h3>${ico('truck')} Registrar pedido</h3>
         <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar">${ico('x')}</button></div>
       <div class="modal-body">
         <p><strong>${esc(p.nombre)}</strong>: hoy quedan <strong>${fmtNum(stock)}</strong> unidades.</p>
-        <p class="sub">Cuando recibas la mercadería, anota cuántas unidades llegaron y se sumarán a tu stock.</p>
-        <label class="campo" style="margin-top:12px">
-          <span>Unidades recibidas</span>
-          <div class="input-unidad"><input name="cantidad" type="number" min="1" step="1" value="${sugerida}" inputmode="numeric" required /><em>u</em></div>
-          <small class="ayuda">Lo recomendado es pedir ${fmtNum(sugerida)} unidades.</small>
-          <small class="error" data-error="cantidad"></small>
-        </label>
+        <p class="sub">El pedido queda <strong>pendiente</strong>. Cuando llegue la mercadería, márcalo como «Recibido» en Pedidos y se sumará al stock.</p>
+        <div class="form-grid" style="grid-template-columns:minmax(0,1fr);margin-top:12px">
+          <label class="campo">
+            <span>${S('Cantidad a pedir', 'Cantidad a pedir (Q*)')}</span>
+            <div class="input-unidad"><input name="cantidad" type="number" min="1" step="1" value="${sugerida}" inputmode="numeric" required /><em>u</em></div>
+            <small class="ayuda">${S('Lo recomendado', 'Sugerido: Q* redondeado')} = ${fmtNum(sugerida)} unidades. Puedes cambiarlo.</small>
+            <small class="error" data-error="cantidad"></small>
+          </label>
+          <label class="campo">
+            <span>Proveedor <em class="opcional">(opcional)</em></span>
+            <input name="proveedor" maxlength="100" list="listaProveedores" placeholder="Ej.: Distribuidora El Sol" autocomplete="off" />
+            <datalist id="listaProveedores">${proveedores.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+            <small class="error" data-error="proveedor"></small>
+          </label>
+          <label class="campo">
+            <span>Llegada estimada</span>
+            <input name="fecha_estimada" type="date" min="${hoy}" value="${fechaMasDias(L)}" required />
+            <small class="ayuda">${S('Hoy + días de entrega del proveedor', 'Hoy + tiempo de entrega L')} (${fmt(L, L % 1 ? 1 : 0)} día${Number(L) === 1 ? '' : 's'}).</small>
+            <small class="error" data-error="fecha_estimada"></small>
+          </label>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" data-cerrar>Cancelar</button>
-        <button type="submit" class="btn btn-primario">${ico('check')} Sumar al stock</button>
+        <button type="submit" class="btn btn-primario">${ico('check')} Registrar pedido</button>
       </div>
     </form>`);
   const form = m.querySelector('form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     limpiarErroresForm(form);
-    const cantidad = Number(form.cantidad.value);
-    if (!Number.isInteger(cantidad) || cantidad < 1) return mostrarErrorCampo(form, 'cantidad', 'Ingresa un número entero mayor o igual a 1.');
+    const d = Object.fromEntries(new FormData(form));
+    const cantidad = d.cantidad === '' ? NaN : Number(d.cantidad);
+    let ok = true;
+    if (Number.isNaN(cantidad)) { mostrarErrorCampo(form, 'cantidad', 'Escribe cuántas unidades vas a pedir.'); ok = false; }
+    else if (!Number.isInteger(cantidad) || cantidad < 1) { mostrarErrorCampo(form, 'cantidad', 'Debe ser un número entero de 1 o más (sin negativos ni decimales).'); ok = false; }
+    if (!d.fecha_estimada) { mostrarErrorCampo(form, 'fecha_estimada', 'Elige la fecha en que esperas recibir el pedido.'); ok = false; }
+    else if (d.fecha_estimada < hoy) { mostrarErrorCampo(form, 'fecha_estimada', 'La fecha de llegada no puede ser anterior a hoy.'); ok = false; }
+    if (!ok) return;
+
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true;
     try {
-      const r = await api(`/productos/${p.id}/reponer`, { method: 'POST', body: { cantidad } });
+      const o = await api('/pedidos', { method: 'POST', body: { producto_id: p.id, cantidad, proveedor: d.proveedor, fecha_estimada: d.fecha_estimada } });
       cerrarModal();
-      toast(`Pedido registrado: ${p.nombre} ahora tiene ${fmtNum(r.stock_actual)} unidades`);
+      toast(`Pedido registrado: ${fmtNum(o.cantidad)} × ${o.producto}, llega el ${fmtFechaCorta(o.fecha_estimada)}`);
       await alTerminar?.();
     } catch (err) {
       btn.disabled = false;
@@ -315,7 +372,10 @@ async function renderDetalle() {
           <h2>Análisis de inventario: ${esc(p.nombre)}</h2>
           <p class="sub">Modelo EOQ básico (lote económico) · año de 365 días</p>
         </div>
-        ${badgeEstado(p)}
+        <div class="acciones-fila sin-margen">
+          ${badgeEstado(p)} ${badgePedido(p)}
+          ${p.pedir_ya && !p.pedido_pendiente ? `<button class="btn btn-chico btn-primario" id="btnPedidoAcad">${ico('truck')} Registrar pedido</button>` : ''}
+        </div>
       </div>
       <div class="params">
         ${param('d', 'Demanda anual', `${fmtNum(d)} u/año`)}
@@ -324,6 +384,7 @@ async function renderDetalle() {
         ${param('i', 'Porcentaje de mantener', `${fmt(i, 1)} %`)}
         ${param('L', 'Tiempo de entrega', `${fmt(Lt, 1)} días`)}
         ${param('', 'Stock actual', `${fmtNum(p.stock_actual)} u`)}
+        ${param('', 'Precio de venta', `${fmtBs(p.precio_venta)} <small>(+${fmt(((p.precio_venta - c) / c) * 100, 1)} % sobre c)</small>`)}
       </div>
     </div>
 
@@ -382,6 +443,7 @@ async function renderDetalle() {
     </div>`;
 
   renderTex(cont);
+  document.getElementById('btnPedidoAcad')?.addEventListener('click', () => registrarPedido(p, renderTabInv));
 
   document.getElementById('chkCompra').addEventListener('change', (e) => {
     inv.incluirCompra = e.target.checked;
@@ -409,6 +471,8 @@ function renderDetalleSimple(cont, p) {
     pronto: `${quedan}. En unos <strong>${diasTexto(diasHastaPedir(p))}</strong> bajarás a ${cuando}: ese día pide <strong>${q} unidades</strong>.`,
     bien: `${quedan}. Cuando queden <strong>${cuando}</strong> (en unos ${diasTexto(diasHastaPedir(p))}), pide <strong>${q} unidades</strong>.`,
   }[est];
+  const pp = p.pedido_pendiente;
+  const enCamino = pp ? ` <span class="texto-camino">${ico('truck')} Ya tienes ${pp.pedidos > 1 ? `${pp.pedidos} pedidos` : 'un pedido'} de ${fmtNum(pp.cantidad)} unidades en camino (llega el ${fmtFechaCorta(pp.fecha_estimada)}).</span>` : '';
 
   const tablaGasto = `
     <div class="tabla-wrap">
@@ -427,9 +491,10 @@ function renderDetalleSimple(cont, p) {
       <div class="card-header">
         <div>
           <h2>${esc(p.nombre)} ${badgeEstadoSimple(p)}</h2>
-          <p class="frase-accion">${frase}</p>
+          <p class="frase-accion">${frase}${enCamino}</p>
         </div>
-        <button class="btn ${est === 'bien' ? '' : 'btn-primario'}" id="btnPedidoDetalle">${ico('truck')} Registrar pedido</button>
+        ${pp ? `<a class="btn" href="#/pedidos">${ico('truck')} Ver pedidos</a>`
+          : `<button class="btn ${est === 'bien' ? '' : 'btn-primario'}" id="btnPedidoDetalle">${ico('truck')} Registrar pedido</button>`}
       </div>
     </div>
 
@@ -463,6 +528,7 @@ function renderDetalleSimple(cont, p) {
         ${paramSimple('Ventas al año', 'demanda', `${fmtNum(d)} u`)}
         ${paramSimple('Costo de hacer un pedido', 'costoPedido', fmtBs(K))}
         ${paramSimple('Precio de compra', 'precio', fmtBs(c))}
+        ${paramSimple('Precio de venta', 'precioVenta', `${fmtBs(p.precio_venta)} <small>(ganas ${fmtBs(p.precio_venta - c)} c/u)</small>`)}
         ${paramSimple('Costo de guardar', 'costoGuardar', `${fmt(i, i % 1 ? 1 : 0)} % al año`)}
         ${paramSimple('Días de entrega', 'entrega', diasTexto(Lt))}
         ${paramSimple('Stock', 'stock', `${fmtNum(p.stock_actual)} u`)}
@@ -470,7 +536,7 @@ function renderDetalleSimple(cont, p) {
     </div>`;
 
   renderTex(cont);
-  document.getElementById('btnPedidoDetalle').addEventListener('click', () => registrarPedido(p, renderTabInv));
+  document.getElementById('btnPedidoDetalle')?.addEventListener('click', () => registrarPedido(p, renderTabInv));
   document.getElementById('btnEditarDetalle').addEventListener('click', () => formularioProducto(p));
 }
 
@@ -569,6 +635,7 @@ const CAMPOS_PRODUCTO = [
   { id: 'categoria', etiqueta: 'Categoría', tipo: 'text', attrs: 'maxlength="50" required list="listaCategorias"' },
   { id: 'stock_actual', etiqueta: 'Stock actual', tip: 'stock', unidad: 'u', attrs: 'min="0" step="1" required' },
   { id: 'costo_unitario', etiqueta: 'Costo unitario (c)', simple: 'Precio de compra por unidad', tip: 'precio', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
+  { id: 'precio_venta', etiqueta: 'Precio de venta', simple: 'Precio de venta al público', tip: 'precioVenta', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
   { id: 'costo_pedido', etiqueta: 'Costo por pedido (K)', simple: 'Costo de hacer un pedido', tip: 'costoPedido', unidad: 'Bs', attrs: 'min="0.01" step="0.01" required' },
   { id: 'porcentaje_mantener', etiqueta: 'Porcentaje de mantener (i)', simple: 'Costo de guardar (% al año)', tip: 'costoGuardar', unidad: '%', attrs: 'min="0.01" max="100" step="0.01" required' },
   { id: 'tiempo_entrega_dias', etiqueta: 'Tiempo de entrega (L)', simple: 'Días de entrega del proveedor', tip: 'entrega', unidad: 'días', attrs: 'min="0" max="365" step="0.5" required' },
@@ -623,7 +690,19 @@ function formularioProducto(prod = null) {
         form.querySelector(`[data-error="${input.name}"]`).textContent = mensajeValidez(input);
       }
     }
-    if (!valido) return;
+    // El precio de venta no debe quedar por debajo del costo
+    const costo = Number(form.costo_unitario.value);
+    const precio = Number(form.precio_venta.value);
+    if (valido && precio < costo) {
+      valido = false;
+      form.precio_venta.classList.add('invalido');
+      form.querySelector('[data-error="precio_venta"]').textContent =
+        `No puede ser menor que el precio de compra (${fmtBs(costo)}): perderías dinero en cada venta.`;
+    }
+    if (!valido) {
+      form.querySelector('.invalido')?.focus();
+      return;
+    }
 
     const datos = Object.fromEntries(new FormData(form));
     const btn = form.querySelector('[type=submit]');
@@ -650,21 +729,27 @@ function formularioProducto(prod = null) {
 
 function mensajeValidez(input) {
   const v = input.validity;
-  if (v.valueMissing) return 'Este campo es obligatorio.';
-  if (v.badInput) return 'Ingresa un número válido.';
-  if (v.rangeUnderflow) return `Debe ser mayor o igual a ${input.min}.`;
-  if (v.rangeOverflow) return `Debe ser menor o igual a ${input.max}.`;
-  if (v.stepMismatch) return input.step === '1' ? 'Debe ser un número entero.' : 'Valor con demasiados decimales.';
+  if (v.valueMissing || (input.type === 'number' && input.value === '' && !v.badInput)) return 'Este dato es obligatorio.';
+  if (v.badInput) return 'Escribe solo números (usa punto o coma para los decimales).';
+  if (v.rangeUnderflow) {
+    if (Number(input.min) === 0) return 'No puede ser negativo.';
+    if (Number(input.min) < 1) return 'Debe ser mayor a 0.';
+    return `Debe ser ${input.min} o más.`;
+  }
+  if (v.rangeOverflow) return `Debe ser ${input.max} o menos.`;
+  if (v.stepMismatch) return input.step === '1' ? 'Debe ser un número entero (sin decimales).' : 'Usa como máximo dos decimales.';
   if (v.tooLong) return `Máximo ${input.maxLength} caracteres.`;
-  return 'Valor no válido.';
+  return 'Revisa este dato.';
 }
 
 async function eliminarProducto(prod) {
-  const { total_ventas } = await api(`/productos/${prod.id}`);
+  const { total_ventas, total_pedidos } = await api(`/productos/${prod.id}`);
   const ok = await confirmar({
     titulo: 'Eliminar producto',
     mensaje: `<p>¿Seguro que deseas eliminar <strong>${esc(prod.nombre)}</strong>?</p>
-      ${total_ventas ? `<p class="texto-peligro">También se eliminarán sus <strong>${fmtNum(total_ventas)}</strong> ventas registradas.</p>` : ''}
+      ${total_ventas || total_pedidos ? `<p class="texto-peligro">También se eliminarán
+        ${total_ventas ? `sus registros en <strong>${fmtNum(total_ventas)}</strong> venta(s)` : ''}${total_ventas && total_pedidos ? ' y ' : ''}${total_pedidos ? `<strong>${fmtNum(total_pedidos)}</strong> pedido(s)` : ''}.
+        Esto cambia el historial y el cálculo de clientes por hora.</p>` : ''}
       <p class="sub">Esta acción no se puede deshacer.</p>`,
     textoOk: 'Eliminar',
     peligro: true,

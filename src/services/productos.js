@@ -1,4 +1,4 @@
-const { db } = require('../db/database');
+const { db, borrarVentasVacias } = require('../db/database');
 const { ErrorValidacion, ErrorNoEncontrado } = require('../errores');
 
 const aNumero = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
@@ -17,6 +17,7 @@ function validar(datos, idActual = null) {
   const i = aNumero(datos.porcentaje_mantener);
   const L = aNumero(datos.tiempo_entrega_dias);
   const d = aNumero(datos.demanda_anual);
+  const pv = aNumero(datos.precio_venta);
 
   if (!nombre) errores.nombre = 'El nombre es obligatorio.';
   else if (nombre.length > 100) errores.nombre = 'Máximo 100 caracteres.';
@@ -30,18 +31,30 @@ function validar(datos, idActual = null) {
   if (!categoria) errores.categoria = 'La categoría es obligatoria.';
   else if (categoria.length > 50) errores.categoria = 'Máximo 50 caracteres.';
 
-  if (!Number.isInteger(stock) || stock < 0)
-    errores.stock_actual = 'Debe ser un número entero mayor o igual a 0.';
-  if (!Number.isFinite(c) || c <= 0)
-    errores.costo_unitario = 'El costo unitario debe ser mayor a 0.';
-  if (!Number.isFinite(K) || K <= 0)
+  const vacio = 'Este dato es obligatorio.';
+  if (Number.isNaN(stock)) errores.stock_actual = vacio;
+  else if (!Number.isInteger(stock) || stock < 0)
+    errores.stock_actual = 'El stock debe ser un número entero, 0 o mayor (sin negativos ni decimales).';
+  if (Number.isNaN(c)) errores.costo_unitario = vacio;
+  else if (!Number.isFinite(c) || c <= 0)
+    errores.costo_unitario = 'El costo debe ser mayor a 0.';
+  if (Number.isNaN(pv)) errores.precio_venta = vacio;
+  else if (!Number.isFinite(pv) || pv <= 0)
+    errores.precio_venta = 'El precio de venta debe ser mayor a 0.';
+  else if (Number.isFinite(c) && c > 0 && pv < c)
+    errores.precio_venta = `El precio de venta no puede ser menor que el costo (Bs ${c.toFixed(2)}): perderías dinero en cada venta.`;
+  if (Number.isNaN(K)) errores.costo_pedido = vacio;
+  else if (!Number.isFinite(K) || K <= 0)
     errores.costo_pedido = 'El costo por pedido debe ser mayor a 0.';
-  if (!Number.isFinite(i) || i <= 0 || i > 100)
-    errores.porcentaje_mantener = 'Debe estar entre 0 y 100 % (sin incluir 0).';
-  if (!Number.isFinite(L) || L < 0 || L > 365)
+  if (Number.isNaN(i)) errores.porcentaje_mantener = vacio;
+  else if (!Number.isFinite(i) || i <= 0 || i > 100)
+    errores.porcentaje_mantener = 'Debe ser un porcentaje mayor a 0 y hasta 100.';
+  if (Number.isNaN(L)) errores.tiempo_entrega_dias = vacio;
+  else if (!Number.isFinite(L) || L < 0 || L > 365)
     errores.tiempo_entrega_dias = 'Debe estar entre 0 y 365 días.';
-  if (!Number.isFinite(d) || d <= 0)
-    errores.demanda_anual = 'La demanda anual debe ser mayor a 0.';
+  if (Number.isNaN(d)) errores.demanda_anual = vacio;
+  else if (!Number.isFinite(d) || d <= 0)
+    errores.demanda_anual = 'Las ventas al año deben ser mayores a 0.';
 
   if (Object.keys(errores).length) throw new ErrorValidacion(errores);
 
@@ -53,6 +66,7 @@ function validar(datos, idActual = null) {
     porcentaje_mantener: i,
     tiempo_entrega_dias: L,
     demanda_anual: d,
+    precio_venta: pv,
   };
 }
 
@@ -62,7 +76,9 @@ function listar() {
 
 function obtener(id) {
   return db.prepare(`
-    SELECT p.*, (SELECT COUNT(*) FROM ventas v WHERE v.producto_id = p.id) AS total_ventas
+    SELECT p.*,
+      (SELECT COUNT(DISTINCT i.venta_id) FROM venta_items i WHERE i.producto_id = p.id) AS total_ventas,
+      (SELECT COUNT(*) FROM pedidos o WHERE o.producto_id = p.id) AS total_pedidos
     FROM productos p WHERE p.id = ?`).get(id);
 }
 
@@ -76,9 +92,9 @@ function crear(datos) {
   const p = validar(datos);
   const info = db.prepare(`
     INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, costo_pedido,
-                           porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
+                           porcentaje_mantener, tiempo_entrega_dias, demanda_anual, precio_venta)
     VALUES (@nombre, @categoria, @stock_actual, @costo_unitario, @costo_pedido,
-            @porcentaje_mantener, @tiempo_entrega_dias, @demanda_anual)`).run(p);
+            @porcentaje_mantener, @tiempo_entrega_dias, @demanda_anual, @precio_venta)`).run(p);
   return obtener(Number(info.lastInsertRowid));
 }
 
@@ -89,27 +105,22 @@ function actualizar(id, datos) {
     UPDATE productos SET nombre = @nombre, categoria = @categoria, stock_actual = @stock_actual,
       costo_unitario = @costo_unitario, costo_pedido = @costo_pedido,
       porcentaje_mantener = @porcentaje_mantener, tiempo_entrega_dias = @tiempo_entrega_dias,
-      demanda_anual = @demanda_anual
+      demanda_anual = @demanda_anual, precio_venta = @precio_venta
     WHERE id = @id`).run({ ...p, id });
   return obtener(id);
 }
 
-/** Registra un pedido recibido: suma la cantidad al stock actual. */
-function reponer(id, datos) {
-  obtenerOFallar(id);
-  const cantidad = aNumero(datos.cantidad);
-  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 1000000) {
-    throw new ErrorValidacion({ cantidad: 'Ingresa un número entero entre 1 y 1 000 000.' });
-  }
-  db.prepare('UPDATE productos SET stock_actual = stock_actual + ? WHERE id = ?').run(cantidad, id);
-  return obtener(id);
-}
-
-/** Elimina el producto y (por ON DELETE CASCADE) sus ventas. */
+/**
+ * Elimina el producto, sus pedidos y (por ON DELETE CASCADE) sus líneas de venta.
+ * Las ventas que solo tenían ese producto quedan vacías y también se eliminan.
+ */
 function eliminar(id) {
   const p = obtenerOFallar(id);
-  db.prepare('DELETE FROM productos WHERE id = ?').run(id);
-  return { eliminado: p.id, ventas_eliminadas: p.total_ventas };
+  db.transaction(() => {
+    db.prepare('DELETE FROM productos WHERE id = ?').run(id);
+    borrarVentasVacias();
+  })();
+  return { eliminado: p.id, ventas_eliminadas: p.total_ventas, pedidos_eliminados: p.total_pedidos };
 }
 
-module.exports = { listar, obtenerOFallar, crear, actualizar, reponer, eliminar };
+module.exports = { listar, obtenerOFallar, crear, actualizar, eliminar };

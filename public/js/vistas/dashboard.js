@@ -18,16 +18,26 @@ vistas.dashboard = async function () {
 
   $contenido.innerHTML = `
     <!-- KPIs -->
-    <div class="grid grid-kpi">
+    <div class="grid grid-kpi grid-kpi-3">
       <div class="card kpi" style="--color:${COLOR.primario}">
         <span class="kpi-ico">${ico('receipt')}</span><span class="kpi-label">Ventas de hoy</span>
         <span class="kpi-valor">${fmtBs(hoy.importe)}</span>
         <span class="kpi-pie">${fmtNum(hoy.transacciones)} cliente(s) · ${fmtNum(hoy.unidades)} unidades</span>
       </div>
+      <div class="card kpi" style="--color:${COLOR.acento}">
+        <span class="kpi-ico">${ico('trending-up')}</span><span class="kpi-label">Ganancia de hoy ${ayuda('ganancia')}</span>
+        <span class="kpi-valor">${fmtBs(hoy.ganancia)}</span>
+        <span class="kpi-pie">${hoy.importe ? `${fmt((hoy.ganancia / hoy.importe) * 100, 1)} % de lo vendido` : 'sin ventas todavía'}</span>
+      </div>
       <div class="card kpi" style="--color:${COLOR.morado}">
         <span class="kpi-ico">${ico('calendar-days')}</span><span class="kpi-label">Ventas últimos 7 días</span>
         <span class="kpi-valor">${fmtBs(ventas.semana.importe)}</span>
         <span class="kpi-pie">${fmtNum(ventas.semana.transacciones)} clientes · ${fmtNum(ventas.semana.unidades)} unidades</span>
+      </div>
+      <div class="card kpi" style="--color:${COLOR.acento}">
+        <span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Ganancia últimos 7 días ${ayuda('ganancia')}</span>
+        <span class="kpi-valor">${fmtBs(ventas.semana.ganancia)}</span>
+        <span class="kpi-pie">${ventas.semana.importe ? `${fmt((ventas.semana.ganancia / ventas.semana.importe) * 100, 1)} % de lo vendido` : 'sin ventas'}</span>
       </div>
       <div class="card kpi" style="--color:${COLOR.acento}">
         <span class="kpi-ico">${ico('piggy-bank')}</span><span class="kpi-label">Ahorro anual con EOQ</span>
@@ -58,11 +68,14 @@ vistas.dashboard = async function () {
             return `
             <li>
               <div class="reponer-info">
-                <div class="reponer-nombre">${esc(p.nombre)} <span class="badge badge-peligro">PEDIR YA</span></div>
+                <div class="reponer-nombre">${esc(p.nombre)} <span class="badge badge-peligro">PEDIR YA</span> ${badgePedido(p)}</div>
                 <div class="barra-stock" title="Stock respecto a R"><span style="width:${pct}%"></span></div>
                 <div class="reponer-datos">Stock <strong>${fmtNum(p.stock)}</strong> · R = ${fmt(p.R, 1)} · pedir Q* ≈ <strong>${fmtNum(Math.round(p.Q))} u</strong></div>
               </div>
-              <a class="btn btn-chico btn-primario" href="#/inventarios/productos?id=${p.id}">Ver ${ico('arrow-right')}</a>
+              <div class="reponer-acciones">
+                ${p.pedido_pendiente ? '' : `<button class="btn btn-chico btn-primario" data-pedido="${p.id}">${ico('truck')} Registrar pedido</button>`}
+                <a class="btn btn-chico" href="#/inventarios/productos?id=${p.id}">Ver ${ico('arrow-right')}</a>
+              </div>
             </li>`;
           }).join('')}
         </ul>` : estadoVacio({ icono: 'check-circle-2', ok: true, titulo: 'Todo en orden', texto: 'Ningún producto está en su punto de reorden.' })}
@@ -130,8 +143,14 @@ vistas.dashboard = async function () {
     </div>`;
 
   renderTex($contenido);
+  enlazarPedidosDashboard(porReponer);
   graficosDashboard(r);
 };
+
+function enlazarPedidosDashboard(porReponer) {
+  $contenido.querySelectorAll('[data-pedido]').forEach((b) => b.addEventListener('click', () =>
+    registrarPedido(porReponer.find((x) => x.id === Number(b.dataset.pedido)), navegar)));
+}
 
 /* ============================================================
    Modo simple: frases de acción para el administrador
@@ -143,17 +162,28 @@ function dashboardSimple(r) {
   const n = porReponer.length;
 
   $contenido.innerHTML = `
-    <div class="grid grid-kpi">
+    <div class="grid grid-kpi grid-kpi-3">
       <div class="card kpi" style="--color:${COLOR.primario}">
         <span class="kpi-ico">${ico('receipt')}</span><span class="kpi-label">Ventas de hoy</span>
         <span class="kpi-valor">${fmtBs(hoy.importe)}</span>
         <span class="kpi-pie">${fmtNum(hoy.transacciones)} cliente${hoy.transacciones === 1 ? '' : 's'} · ${fmtNum(hoy.unidades)} unidades</span>
+      </div>
+      <div class="card kpi" style="--color:${COLOR.acento}">
+        <span class="kpi-ico">${ico('trending-up')}</span><span class="kpi-label">Ganancia de hoy ${ayuda('ganancia')}</span>
+        <span class="kpi-valor">${fmtBs(hoy.ganancia)}</span>
+        <span class="kpi-pie">${hoy.transacciones ? `de ${fmtBs(hoy.importe)} vendidos` : 'todavía no hay ventas hoy'}</span>
       </div>
       <div class="card kpi" style="--color:${COLOR.morado}">
         <span class="kpi-ico">${ico('calendar-days')}</span><span class="kpi-label">Ventas de los últimos 7 días</span>
         <span class="kpi-valor">${fmtBs(ventas.semana.importe)}</span>
         <span class="kpi-pie">${fmtNum(ventas.semana.transacciones)} clientes · ${fmtNum(ventas.semana.unidades)} unidades</span>
       </div>
+      <div class="card kpi" style="--color:${COLOR.acento}">
+        <span class="kpi-ico">${ico('wallet')}</span><span class="kpi-label">Ganancia de los últimos 7 días ${ayuda('ganancia')}</span>
+        <span class="kpi-valor">${fmtBs(ventas.semana.ganancia)}</span>
+        <span class="kpi-pie">de ${fmtBs(ventas.semana.importe)} vendidos</span>
+      </div>
+
       <div class="card kpi" style="--color:${COLOR.acento}">
         <span class="kpi-ico">${ico('piggy-bank')}</span><span class="kpi-label">Puedes ahorrar al año ${ayuda('ahorro')}</span>
         <span class="kpi-valor">${fmtBsSimple(inv.ahorro)}</span>
@@ -182,11 +212,12 @@ function dashboardSimple(r) {
             return `
             <li>
               <div class="reponer-info">
-                <div class="reponer-nombre"><span><strong>${esc(p.nombre)}</strong>: ${p.stock > 0 ? `quedan ${fmtNum(p.stock)}` : 'no queda nada'}, pide ${fmtEntero(p.Q)} unidades</span>
-                  <span class="badge ${p.stock > 0 ? 'badge-peligro' : 'badge-agotado'}">${p.stock > 0 ? 'Pedir ya' : 'Agotado'}</span></div>
+                <div class="reponer-nombre"><span><strong>${esc(p.nombre)}</strong>: ${p.stock > 0 ? `quedan ${fmtNum(p.stock)}` : 'no queda nada'}${p.pedido_pendiente ? '' : `, pide ${fmtEntero(p.Q)} unidades`}</span>
+                  <span class="badge ${p.stock > 0 ? 'badge-peligro' : 'badge-agotado'}">${p.stock > 0 ? 'Pedir ya' : 'Agotado'}</span> ${badgePedido(p)}</div>
                 <div class="barra-stock" title="Stock que queda antes de quedarte sin producto"><span style="width:${pct}%"></span></div>
               </div>
-              <button class="btn btn-chico btn-primario" data-pedido="${p.id}">${ico('truck')} Registrar pedido</button>
+              ${p.pedido_pendiente ? `<a class="btn btn-chico" href="#/pedidos">${ico('truck')} Ver pedido</a>`
+                : `<button class="btn btn-chico btn-primario" data-pedido="${p.id}">${ico('truck')} Registrar pedido</button>`}
             </li>`;
           }).join('')}
         </ul>` : estadoVacio({ icono: 'check-circle-2', ok: true, titulo: 'Todo en orden', texto: 'Ningún producto necesita pedido por ahora.' })}
@@ -259,10 +290,7 @@ function dashboardSimple(r) {
     </div>`;
 
   renderTex($contenido);
-  $contenido.querySelectorAll('[data-pedido]').forEach((b) => b.addEventListener('click', () => {
-    const p = porReponer.find((x) => x.id === Number(b.dataset.pedido));
-    registrarPedido(p, navegar);
-  }));
+  enlazarPedidosDashboard(porReponer);
   graficosDashboard(r);
 }
 
@@ -285,7 +313,7 @@ function cardVentasSemana() {
       <!-- Ventas 7 días -->
       <div class="card">
         <h2>Ventas de los últimos 7 días</h2>
-        <p class="sub">Clientes atendidos e importe (a costo) por día, incluido hoy.</p>
+        <p class="sub">Clientes atendidos, total vendido y ganancia por día, incluido hoy.</p>
         <div class="chart-box"><canvas id="gSemana"></canvas></div>
       </div>`;
 }
@@ -341,8 +369,12 @@ function graficosDashboard({ ventas, inventario: inv, colas: cq }) {
           borderColor: COLOR.primario, backgroundColor: COLOR.primario + '22', fill: true, cubicInterpolationMode: 'monotone', pointRadius: 4,
         },
         {
-          label: 'Importe (Bs)', data: ventas.dias.map((d) => d.importe), yAxisID: 'y2',
+          label: 'Vendido (Bs)', data: ventas.dias.map((d) => d.importe), yAxisID: 'y2',
           borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, borderDash: [5, 4], cubicInterpolationMode: 'monotone', pointRadius: 3,
+        },
+        {
+          label: 'Ganancia (Bs)', data: ventas.dias.map((d) => d.ganancia), yAxisID: 'y2',
+          borderColor: COLOR.acento, backgroundColor: COLOR.acento, cubicInterpolationMode: 'monotone', pointRadius: 3,
         },
       ],
     },
@@ -350,7 +382,7 @@ function graficosDashboard({ ventas, inventario: inv, colas: cq }) {
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } },
-        tooltip: { callbacks: { label: (it) => it.datasetIndex ? `Importe: ${fmtBs(it.parsed.y)}` : `Clientes: ${it.parsed.y}` } },
+        tooltip: { callbacks: { label: (it) => (it.datasetIndex ? `${it.dataset.label.replace(' (Bs)', '')}: ${fmtBs(it.parsed.y)}` : `Clientes: ${it.parsed.y}`) } },
       },
       scales: {
         x: { grid: { display: false } },

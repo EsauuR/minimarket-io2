@@ -48,9 +48,12 @@ Abrir **http://localhost:3000** e ingresar con:
 > Cambia la contraseña después del primer ingreso, desde el menú de usuario (arriba a la derecha) o con `npm run usuario -- admin NuevaClave`.
 
 La primera vez que arranca, el servidor crea la base `data/minimarket.db` con datos de ejemplo:
-- **10 productos** típicos (arroz, aceite, azúcar, fideo, leche, etc.) con precios en Bs.
-- **300 ventas** de los últimos 30 días, con más ventas al mediodía y en la tarde.
+- **10 productos** típicos (arroz, aceite, azúcar, fideo, leche, etc.) con costo y precio de venta en Bs (precio entre 20 % y 35 % sobre el costo).
+- **300 ventas** (carritos con 1 a 4 productos) de los últimos 30 días, con más ventas al mediodía y en la tarde. Cada venta es **un cliente** para el cálculo de λ.
+- **4 pedidos** a proveedores: 3 recibidos y 1 pendiente (Café, en camino).
 - La configuración de caja.
+
+Si ya tenías una base creada con una versión anterior, al iniciar se actualiza sola: se agrega `precio_venta` (costo + 25 %) y cada venta antigua pasa a ser una venta de un solo producto, con la misma fecha y hora.
 
 ### Comandos
 
@@ -59,7 +62,7 @@ La primera vez que arranca, el servidor crea la base `data/minimarket.db` con da
 | `npm start` | Inicia el servidor en el puerto 3000 (`PORT=4000 npm start` para usar otro). |
 | `npm run dev` | Igual, pero se reinicia al guardar cambios. |
 | `npm test` | Ejecuta las 52 pruebas automáticas de inventarios y colas. |
-| `npm run seed` | **Borra** productos, ventas y configuración, y vuelve a cargar los datos de ejemplo. No borra los usuarios. |
+| `npm run seed` | **Borra** productos, ventas, pedidos y configuración, y vuelve a cargar los datos de ejemplo. No borra los usuarios. |
 | `npm run usuario -- <usuario> <clave>` | Crea un usuario o cambia su contraseña. |
 
 ### Variables de entorno opcionales
@@ -113,9 +116,10 @@ Lo que configura `render.yaml`:
 
 ### Dashboard
 Resumen del día calculado con los datos de la base:
-- **Productos por reabastecer** (stock ≤ R), con un botón para ir a cada uno.
+- **Ventas y ganancia** de hoy y de los últimos 7 días (ganancia = lo cobrado − el costo de lo vendido).
+- **Productos por reabastecer** (stock ≤ R), con el botón «Registrar pedido» o la etiqueta «En camino» si ya hay un pedido pendiente.
 - **Ahorro anual de la política EOQ** frente a la política actual, que pide 1 mes de demanda (Q = d/12).
-- **Ventas de hoy y de los últimos 7 días** (gráfico de línea).
+- **Gráfico de los últimos 7 días**: clientes, total vendido y ganancia.
 - **Hora pico**, λ en esa hora, **número recomendado de cajas** y espera promedio Wq.
 - **Top 5** productos más vendidos.
 
@@ -140,12 +144,20 @@ Notación de Hillier-Lieberman: d, K, c, h = i·c, L.
 ### Caja / Ventas
 Conecta inventarios con colas.
 
-- **Punto de venta**: registra la venta y descuenta el stock. Rechaza la venta si no hay stock suficiente y avisa si el producto queda bajo su punto de reorden.
-- **Historial** con filtros por fecha y producto.
+- **Punto de venta con carrito**: buscador de productos por nombre o categoría, carrito con +/−, quitar y total. Cobra a **precio de venta**, muestra la ganancia y un **comprobante** imprimible. La venta se guarda en una sola transacción: si un producto no tiene stock suficiente, no se registra nada. Avisa si algún producto queda bajo su punto de reorden.
+- **Cada venta (carrito completo) cuenta como un cliente** para λ, sin importar cuántos productos lleve.
+- **Historial** de ventas con filtros por fecha y producto, total vendido y ganancia; cada venta abre su comprobante.
 - **Demanda real**: d_real = (unidades de los últimos n días / n) × 365, comparada con la d actual. El botón «Actualizar demanda d con datos reales» la guarda, y desde ese momento el EOQ usa la demanda observada.
 - **Llegadas λ** por franja horaria (λ_h = clientes en la franja h / días observados), con gráfico y hora pico. El botón «Analizar esta hora en Colas» envía ese λ al módulo de Colas.
 
 El período de observación son los **días completos** (de ayer hacia atrás): el día de hoy se excluye porque todavía no termina.
+
+### Pedidos
+Pedidos a proveedores con estados **Pendiente → Recibido**.
+
+- Se crean desde la alerta «Pedir ya» (Dashboard, Inventarios o Caja) o con «Nuevo pedido». La cantidad sugerida es Q* redondeado (editable), el proveedor es opcional y la llegada estimada es hoy + L.
+- **Marcar recibido** (con confirmación) suma la cantidad al stock una sola vez. Los pedidos pendientes se pueden eliminar; los recibidos no.
+- Indicadores de pedidos pendientes, los que llegan hoy o están atrasados, y los productos por agotarse sin pedido.
 
 ### Colas
 Entradas: λ (puede venir de Caja), tiempo medio de atención (μ = 60/tiempo), número de cajas s y capacidad K opcional.
@@ -170,11 +182,12 @@ minimarket-io2/
 ├── server.js                  # Express: archivos estáticos, librerías locales, API y sesión
 ├── src/
 │   ├── db/database.js         # Conexión SQLite y creación de tablas
-│   ├── db/seed.js             # Datos de ejemplo (10 productos, 300 ventas)
+│   ├── db/seed.js             # Datos de ejemplo (10 productos, 300 ventas, 4 pedidos)
 │   ├── services/              # Lógica de negocio y CÁLCULOS
 │   │   ├── inventarios.js     #   EOQ, faltantes, producción, descuentos
 │   │   ├── colas.js           #   M/M/1, M/M/s, M/M/1/K, M/M/s/K y optimización
-│   │   ├── ventas.js          #   Registro de ventas, demanda real y λ por hora
+│   │   ├── ventas.js          #   Ventas con carrito, historial, demanda real y λ por hora
+│   │   ├── pedidos.js         #   Pedidos a proveedores (pendiente → recibido)
 │   │   ├── dashboard.js       #   EOQ vs política actual, hora pico, top 5
 │   │   ├── productos.js       #   CRUD y validaciones
 │   │   ├── caja.js            #   Configuración de caja
@@ -188,7 +201,8 @@ minimarket-io2/
 │       ├── utils.js           # API, tema, íconos, gráficos, KaTeX, toasts, modales
 │       ├── app.js             # Sesión y enrutador
 │       ├── proyecto.js        # Datos del grupo (editar)
-│       └── vistas/            # dashboard, inventarios, caja, colas, acerca
+│       ├── tour.js            # Tutorial de bienvenida
+│       └── vistas/            # dashboard, inventarios, caja, pedidos, colas, acerca
 ├── test/                      # Pruebas automáticas (npm test)
 └── data/minimarket.db         # Se crea al iniciar (no se sube al repositorio)
 ```
@@ -197,8 +211,10 @@ minimarket-io2/
 
 | Tabla | Campos |
 |---|---|
-| `productos` | id, nombre, categoria, stock_actual, costo_unitario (c), costo_pedido (K), porcentaje_mantener (i, en %), tiempo_entrega_dias (L), demanda_anual (d) |
-| `ventas` | id, producto_id, cantidad, fecha_hora |
+| `productos` | id, nombre, categoria, stock_actual, costo_unitario (c), costo_pedido (K), porcentaje_mantener (i, en %), tiempo_entrega_dias (L), demanda_anual (d), precio_venta |
+| `ventas` | id, fecha_hora — una fila por venta (carrito) = un cliente |
+| `venta_items` | id, venta_id, producto_id, cantidad, precio_unitario (cobrado), costo_unitario (al momento de la venta) |
+| `pedidos` | id, producto_id, cantidad, proveedor (opcional), fecha_pedido, fecha_estimada, estado (`pendiente` / `recibido`), fecha_recibido |
 | `config_caja` | id, num_cajas (s), tiempo_atencion_min, capacidad_maxima (K, opcional), costo_cajero_hora, costo_espera_cliente_hora |
 | `usuarios` | id, usuario, nombre, clave_hash (`scrypt$sal$hash`), creado_en |
 | `sesiones` | token_hash (SHA-256 del token), usuario_id, expira |
@@ -211,7 +227,7 @@ minimarket-io2/
 npm test
 ```
 
-Son 52 pruebas que comparan los resultados con ejercicios resueltos (tolerancia ±0,01):
+Son 78 pruebas. Las de los modelos comparan los resultados con ejercicios resueltos (tolerancia ±0,01):
 
 | Modelo | Caso |
 |---|---|
@@ -232,6 +248,13 @@ Además se comprueban propiedades generales:
 - Faltantes con p → ∞ vuelve al EOQ básico.
 - Las validaciones de los datos de entrada.
 
+Y, sobre una base SQLite temporal (no tocan `data/`):
+- **Ventas con carrito**: varios productos en una sola venta, total y ganancia a precio de venta, la venta completa se cancela si falta stock, y se rechazan cantidades vacías, negativas, cero o decimales.
+- **λ**: cada carrito cuenta como un cliente (300 clientes en 30 días con los datos de ejemplo).
+- **Pedidos**: fecha estimada = hoy + L, al recibir se suma al stock una sola vez y se valida cantidad y fecha.
+- **Migración** de bases antiguas sin perder ventas.
+- **Datos de ejemplo**: precio de venta entre 20 % y 35 % sobre el costo.
+
 ---
 
 ## Capturas sugeridas
@@ -244,7 +267,7 @@ Para el informe o la presentación, se recomienda guardar estas capturas en `doc
 | `02-dashboard.png` | Dashboard | Indicadores, productos por reabastecer y la comparación EOQ vs. política actual. |
 | `03-eoq-producto.png` | Inventarios → Productos y EOQ | Un producto con «PEDIR YA», sus fórmulas sustituidas y la curva de costos. |
 | `04-descuentos.png` | Inventarios → Calculadora | Tabla de descuentos por cantidad con la fila óptima resaltada. |
-| `05-punto-venta.png` | Caja → Punto de venta | Venta registrada con el aviso «PEDIR YA». |
+| `05-punto-venta.png` | Caja → Punto de venta | Carrito con varios productos y el comprobante de la venta. |
 | `06-llegadas.png` | Caja → Llegadas λ | Gráfico de λ por hora con la hora pico en rojo. |
 | `07-colas.png` | Colas | Modelo detectado, tarjetas de resultados y gráfico de Pn (por ejemplo con λ = 28). |
 | `08-optimizacion.png` | Colas | Tabla s = 1…6 con el número óptimo de cajas y la recomendación. |
@@ -256,7 +279,8 @@ Para el informe o la presentación, se recomienda guardar estas capturas en `doc
 
 ## Limitaciones conocidas
 
-- La tabla `ventas` no tiene precio de venta, así que los importes se calculan **a costo** (cantidad × costo unitario).
+- La ganancia es bruta: lo cobrado menos el costo de la mercadería; no descuenta sueldos, alquiler ni otros gastos.
+- El punto de reorden compara solo el stock en el local; un pedido pendiente se muestra como «En camino», pero no cambia el estado «Pedir ya».
 - Con las 300 ventas de ejemplo, en la hora pico λ es de ~1,4 clientes/h y el análisis de colas da esperas casi nulas. Para mostrar un caso más realista se puede escribir un λ a mano en el módulo de Colas (por ejemplo λ = 28 clientes/h).
 - Los modelos suponen llegadas de Poisson y tiempos de atención exponenciales (M/M), y demanda constante en los modelos de inventario.
 
