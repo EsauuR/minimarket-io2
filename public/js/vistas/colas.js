@@ -3,6 +3,8 @@
    ============================================================ */
 
 const colas = {
+  sel: null,         // modo simple: { tipo: 'hora' | 'diahora', hora, dia }
+  llegadas: null,    // modo simple: respuesta de /ventas/llegadas para la selección
   entrada: null,     // { lambda, tiempo_atencion_min, num_cajas, capacidad_maxima, costo_cajero_hora, costo_espera_cliente_hora }
   origen: '',        // de dónde viene λ
   resultado: null,
@@ -42,6 +44,8 @@ vistas.colas = async function () {
       costo_espera_cliente_hora: cfg.costo_espera_cliente_hora,
     };
   }
+
+  if (esSimple()) return colasSimple(q);
 
   // λ enviado desde Caja / Ventas
   if (q.has('lambda') && Number(q.get('lambda')) > 0) {
@@ -99,14 +103,331 @@ vistas.colas = async function () {
   await calcularColas();
 };
 
-function campoColas(name, etiqueta, unidad, valor, attrs, ayuda = '') {
+function campoColas(name, etiqueta, unidad, valor, attrs, textoAyuda = '') {
   return `
     <label class="campo">
       <span>${etiqueta}</span>
       <div class="input-unidad"><input name="${name}" type="number" ${attrs} value="${esc(valor)}" /><em>${unidad}</em></div>
       <small class="error" data-error="${name}"></small>
-      ${ayuda ? `<small class="ayuda">${ayuda}</small>` : ''}
+      ${textoAyuda ? `<small class="ayuda">${textoAyuda}</small>` : ''}
     </label>`;
+}
+
+/* ============================================================
+   Modo simple: «Atención en caja»
+   El usuario elige la hora (o el día y la hora) y λ se calcula con las ventas.
+   ============================================================ */
+
+const DIAS_NOMBRE = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const DIAS_PLURAL = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+async function colasSimple(q) {
+  if (!colas.sel) colas.sel = { tipo: 'hora', hora: null, dia: new Date().getDay() };
+  if (q.has('hora')) {
+    colas.sel.tipo = 'hora';
+    colas.sel.hora = Number(q.get('hora'));
+    history.replaceState(null, '', '#/colas');
+  }
+  const e = colas.entrada;
+  const sel = colas.sel;
+
+  $contenido.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>¿Cuántas cajas abrir?</h2>
+          <p class="sub">Elige un momento y el sistema calcula, con tus ventas de los últimos 30 días, cuántos clientes llegan y cuánto esperarían.</p>
+        </div>
+      </div>
+      <div class="selector-momento">
+        <div class="campo">
+          <span>Revisar por</span>
+          <div class="segmentado" role="group" aria-label="Revisar por">
+            <button type="button" data-tipo="hora" aria-pressed="${sel.tipo === 'hora'}">${ico('clock')} Hora del día</button>
+            <button type="button" data-tipo="diahora" aria-pressed="${sel.tipo === 'diahora'}">${ico('calendar-days')} Día y hora</button>
+          </div>
+        </div>
+        <label class="campo" id="campoDia" ${sel.tipo === 'diahora' ? '' : 'hidden'}>
+          <span>Día</span>
+          <select id="selDia" class="select">
+            ${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${d === sel.dia ? 'selected' : ''}>${mayuscula(DIAS_NOMBRE[d])}</option>`).join('')}
+          </select>
+        </label>
+        <label class="campo">
+          <span>Hora</span>
+          <select id="selHora" class="select"></select>
+        </label>
+        <div class="campo">
+          <span>Cajas abiertas ${ayuda('cajasAbiertas')}</span>
+          <div class="stepper">
+            <button type="button" class="btn" data-cajas="-1" aria-label="Una caja menos">−</button>
+            <input id="numCajas" type="number" min="1" max="20" step="1" value="${esc(e.num_cajas)}" inputmode="numeric" aria-label="Cajas abiertas" />
+            <button type="button" class="btn" data-cajas="1" aria-label="Una caja más">+</button>
+          </div>
+          <small class="error" data-error="num_cajas"></small>
+        </div>
+      </div>
+      <p class="frase-llegadas" id="fraseLlegadas"></p>
+
+      <details class="ajustes" id="ajustes">
+        <summary>${ico('sliders-horizontal')} Ajustes: tiempo de atención y costos</summary>
+        <form class="form-grid form-grid-4" id="formAjustes" novalidate>
+          ${campoColas('tiempo_atencion_min', `Minutos para atender a un cliente ${ayuda('tiempoAtencion')}`, 'min', e.tiempo_atencion_min, 'min="0" step="any"')}
+          ${campoColas('costo_cajero_hora', `Sueldo del cajero por hora ${ayuda('sueldoCajero')}`, 'Bs/h', e.costo_cajero_hora, 'min="0" step="any"')}
+          ${campoColas('costo_espera_cliente_hora', `Costo de hacer esperar a un cliente ${ayuda('costoEspera')}`, 'Bs/h', e.costo_espera_cliente_hora, 'min="0" step="any"')}
+          ${campoColas('capacidad_maxima', `Capacidad máxima ${ayuda('capacidad')}`, 'personas', e.capacidad_maxima, 'min="1" step="1" placeholder="Sin límite"')}
+        </form>
+        <div class="acciones-fila"><button class="btn btn-primario" id="btnGuardarCfg">${ico('save')} Guardar ajustes</button></div>
+      </details>
+    </div>
+
+    <div id="colasResultados"><div class="cargando"><span class="spinner"></span> Calculando…</div></div>
+
+    <div class="card seccion" id="cardSim"></div>`;
+
+  // Tipo de selección
+  $contenido.querySelectorAll('[data-tipo]').forEach((b) => b.addEventListener('click', async () => {
+    if (sel.tipo === b.dataset.tipo) return;
+    sel.tipo = b.dataset.tipo;
+    $contenido.querySelectorAll('[data-tipo]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.getElementById('campoDia').hidden = sel.tipo !== 'diahora';
+    await cargarLlegadasSimple();
+  }));
+  document.getElementById('selDia').addEventListener('change', async (ev) => {
+    sel.dia = Number(ev.target.value);
+    await cargarLlegadasSimple();
+  });
+  document.getElementById('selHora').addEventListener('change', (ev) => {
+    sel.hora = Number(ev.target.value);
+    aplicarSeleccionSimple();
+    calcularColasSimple();
+  });
+
+  // Cajas abiertas
+  const $cajas = document.getElementById('numCajas');
+  const cambiarCajas = (n) => {
+    const v = Math.max(1, Math.min(20, n));
+    $cajas.value = v;
+    colas.entrada.num_cajas = v;
+    calcularColasSimple();
+  };
+  $contenido.querySelectorAll('[data-cajas]').forEach((b) => b.addEventListener('click', () =>
+    cambiarCajas((parseInt($cajas.value, 10) || 1) + Number(b.dataset.cajas))));
+  $cajas.addEventListener('change', () => cambiarCajas(parseInt($cajas.value, 10) || 1));
+
+  // Ajustes
+  const form = document.getElementById('formAjustes');
+  form.addEventListener('submit', (ev) => ev.preventDefault());
+  form.addEventListener('input', () => {
+    clearTimeout(colas.timer);
+    colas.timer = setTimeout(() => { leerAjustesSimple(); calcularColasSimple(); }, 350);
+  });
+  document.getElementById('btnGuardarCfg').addEventListener('click', async () => {
+    leerAjustesSimple();
+    limpiarErroresForm(form);
+    try {
+      await api('/config-caja', { method: 'PUT', body: colas.entrada });
+      toast('Ajustes de caja guardados');
+    } catch (err) {
+      mostrarErroresAjustes(err);
+      toast(err.message, 'error');
+    }
+  });
+
+  iniciarSimulacion(document.getElementById('cardSim'));
+  await cargarLlegadasSimple();
+}
+
+function leerAjustesSimple() {
+  const f = document.getElementById('formAjustes');
+  if (!f) return;
+  Object.assign(colas.entrada, Object.fromEntries(new FormData(f)));
+}
+
+function mostrarErroresAjustes(err) {
+  const f = document.getElementById('formAjustes');
+  const simples = {
+    capacidad_maxima: 'Debe ser un número entero mayor o igual a las cajas abiertas, o quedar vacío.',
+    num_cajas: 'Elige entre 1 y 20 cajas.',
+  };
+  Object.keys(err.errores || {}).forEach((k) => {
+    const msg = simples[k] || err.errores[k];
+    if (k === 'num_cajas') mostrarErrorCampo($contenido, k, msg);
+    else mostrarErrorCampo(f, k, msg);
+  });
+  if (err.errores?.capacidad_maxima || err.errores?.tiempo_atencion_min) document.getElementById('ajustes').open = true;
+}
+
+/** Trae las llegadas por hora (de todos los días o de un día de la semana) y llena el selector de hora. */
+async function cargarLlegadasSimple() {
+  const sel = colas.sel;
+  const cont = document.getElementById('colasResultados');
+  try {
+    colas.llegadas = await api(`/ventas/llegadas?dias=30${sel.tipo === 'diahora' ? `&dia=${sel.dia}` : ''}`);
+  } catch (err) {
+    cont.innerHTML = aviso(esc(err.message), 'peligro');
+    return;
+  }
+  const r = colas.llegadas;
+  if (!r.porHora.some((x) => x.hora === sel.hora)) sel.hora = r.pico?.hora ?? r.porHora[0]?.hora ?? null;
+  const $hora = document.getElementById('selHora');
+  if (!$hora) return;
+  $hora.innerHTML = r.porHora.map((x) => `<option value="${x.hora}" ${x.hora === sel.hora ? 'selected' : ''}>
+    ${franja(x.hora)}${r.pico && x.hora === r.pico.hora ? ' · la de más clientes' : ''}</option>`).join('');
+  aplicarSeleccionSimple();
+  await calcularColasSimple();
+}
+
+/** Toma λ de la franja elegida y arma la frase de llegadas. */
+function aplicarSeleccionSimple() {
+  const { sel, llegadas: r } = colas;
+  const x = r?.porHora.find((h) => h.hora === sel.hora);
+  const $frase = document.getElementById('fraseLlegadas');
+  if (!x || !r.total_clientes) {
+    colas.entrada.lambda = 0;
+    if ($frase) $frase.innerHTML = '';
+    return;
+  }
+  const conDia = sel.tipo === 'diahora';
+  colas.entrada.lambda = Number(x.lambda.toFixed(4));
+  colas.origen = conDia
+    ? `Los ${DIAS_PLURAL[sel.dia]}, franja ${franja(x.hora)}: ${x.clientes} clientes en ${r.dias_observados} ${DIAS_PLURAL[sel.dia]} de los últimos ${r.dias} días.`
+    : `Franja ${franja(x.hora)}: ${x.clientes} clientes en los últimos ${r.dias} días.`;
+  const cuando = conDia ? `Los ${DIAS_PLURAL[sel.dia]} de ${franja(x.hora)}` : `De ${franja(x.hora)}`;
+  const base = conDia
+    ? `${x.clientes} cliente${x.clientes === 1 ? '' : 's'} en los últimos ${r.dias_observados} ${DIAS_PLURAL[sel.dia]}`
+    : `${x.clientes} cliente${x.clientes === 1 ? '' : 's'} en los últimos ${r.dias} días`;
+  if ($frase) {
+    $frase.innerHTML = x.clientes
+      ? `${ico('users')} <span>${cuando} <strong>${fraseLlegadas(x.lambda)}</strong> ${ayuda('llegadas')} <small>(${base}).</small></span>`
+      : `${ico('users')} <span>${cuando} no llegaron clientes (${base}).</span>`;
+  }
+}
+
+async function calcularColasSimple() {
+  const cont = document.getElementById('colasResultados');
+  if (!cont) return;
+  const r0 = colas.llegadas;
+  if (!r0) return;
+  if (!r0.total_clientes) {
+    cont.innerHTML = `<div class="card seccion">${estadoVacio({ icono: 'clock', titulo: 'Todavía no hay ventas en ese período',
+      texto: 'Registra ventas en «Caja / Ventas»: cada venta cuenta como un cliente y con eso se calcula cuántas cajas abrir.' })}</div>`;
+    return;
+  }
+  if (!(Number(colas.entrada.lambda) > 0)) {
+    cont.innerHTML = `<div class="card seccion">${estadoVacio({ icono: 'coffee', ok: true, titulo: 'A esa hora no llegan clientes',
+      texto: 'En los últimos 30 días no hubo ventas en esa franja. Elige otra hora.' })}</div>`;
+    return;
+  }
+
+  limpiarErroresForm(document.getElementById('formAjustes'));
+  limpiarErroresForm($contenido.querySelector('.selector-momento'));
+  let r;
+  try {
+    r = await api('/colas/analizar', { method: 'POST', body: colas.entrada });
+  } catch (err) {
+    mostrarErroresAjustes(err);
+    cont.innerHTML = `<div class="seccion">${aviso(esc(err.message), 'peligro')}</div>`;
+    return;
+  }
+  colas.resultado = r;
+  actualizarParamsSim(r.entrada);
+  limpiarGraficos();
+
+  const { entrada: e, analisis: a, optimizacion: o } = r;
+  const opt = o.filas.find((f) => f.s === o.s_optimo);
+  const F = a.estable ? formulasColas(e, a) : null;
+  const h = (x) => `${fmtBsSimple(x)} <small>/hora</small>`;
+
+  cont.innerHTML = `
+    ${a.estable ? '' : `
+    <div class="aviso aviso-peligro aviso-grande seccion">${ico('alert-triangle')}
+      <div><strong>Con ${cajasAbiertas(e.s)} no alcanzas a atender a todos.</strong>
+        Llegan unos ${fmtClientesHora(e.lambda)} clientes por hora y ${e.s === 1 ? 'una caja solo puede' : `${e.s} cajas solo pueden`} atender
+        unos ${fmtEntero(e.s * e.mu)} por hora: la fila crecería sin parar.${opt ? ` Abre al menos ${cajasN(o.filas.find((f) => f.valido).s)}.` : ''}
+        ${verCalculo(formulaVisible(e.s === 1 ? L`\rho = \dfrac{\lambda}{\mu} = \dfrac{${tex(e.lambda, 3)}}{${tex(e.mu, 2)}} = ${tex(a.rho, 3)} \geq 1`
+          : L`\rho = \dfrac{\lambda}{s\mu} = \dfrac{${tex(e.lambda, 3)}}{${e.s} \times ${tex(e.mu, 2)}} = ${tex(a.rho, 3)} \geq 1`, null,
+          'Si la ocupación ρ es 1 o más, llegan más clientes de los que se pueden atender.'))}
+      </div>
+    </div>`}
+
+    <div class="grid grid-grandes seccion">
+      ${tarjetaSimple('Tiempo de espera promedio', 'espera', a.estable ? fmtDuracion(a.Wq) : '—',
+        a.estable ? `En la fila, antes de llegar a la caja. Con el cobro, en total: ${fmtDuracion(a.W)}.` : 'La fila no deja de crecer.',
+        F ? formulaVisible(...F.Wqf) + formulaVisible(...F.Wf) : '', true)}
+      ${tarjetaSimple('Personas en fila en promedio', 'fila', a.estable ? fmtPersonas(a.Lq) : '—',
+        a.estable ? `Contando a quienes están pagando: ${fmtPersonas(a.L)}.` : '',
+        F ? formulaVisible(...F.Lqf) + formulaVisible(...F.Lf) : '')}
+      ${tarjetaSimple('Cajas recomendadas', 'cajasRec', opt ? String(opt.s) : '—',
+        !opt ? `Ni con ${o.s_max} cajas se alcanza.` : opt.s === e.s ? 'Es lo que tienes abierto ahora.' : `Ahora tienes ${cajasAbiertas(e.s)}.`,
+        formulaVisible(L`CT(s) = s\,C_s + L(s)\,C_w`, L`C_s = ${tex(e.cs)}\ \tfrac{\text{Bs}}{\text{h}},\quad C_w = ${tex(e.cw)}\ \tfrac{\text{Bs}}{\text{h}}`,
+          `Se prueba de 1 a ${o.s_max} cajas y se elige la de menor costo total por hora (sueldos + espera).`))}
+      ${tarjetaSimple('Costo por hora', 'costoHora', a.estable ? h(a.costo.total) : '—',
+        a.estable ? `Sueldos ${fmtBsSimple(a.costo.cajeros)} + clientes esperando ${fmtBsSimple(a.costo.espera)}.` : '',
+        a.estable ? formulaVisible(L`CT = s\,C_s + L\,C_w`, L`CT = ${e.s}(${tex(e.cs)}) + ${tex(a.L, 3)}(${tex(e.cw)}) = ${tex(a.costo.total)}`) : '')}
+    </div>
+
+    <div class="conclusion conclusion-grande">${ico('lightbulb')} ${fraseCajasSimple(e, a, o)}</div>
+
+    <div class="card seccion" id="cardComparar">
+      <div class="card-header">
+        <div>
+          <h2>Comparar según cajas abiertas</h2>
+          <p class="sub">Con los mismos clientes por hora; solo cambia cuántas cajas abres.</p>
+        </div>
+      </div>
+      <div class="grid grid-comparar">
+        <div class="tabla-wrap">
+          <table class="tabla-simple">
+            <thead><tr><th>Cajas abiertas</th><th class="num">Espera promedio</th><th class="num">Personas en fila</th><th class="num">Costo por hora</th></tr></thead>
+            <tbody>
+              ${o.filas.map((f) => `
+                <tr class="${f.s === o.s_optimo ? 'fila-optima' : ''} ${f.valido ? '' : 'fila-invalida'}">
+                  <td><strong>${f.s}</strong> ${f.s === o.s_optimo ? '<span class="badge badge-ok">Recomendado</span>' : ''} ${f.s === e.s ? '<span class="badge">Ahora</span>' : ''}</td>
+                  ${f.valido ? `
+                  <td class="num">${fmtDuracion(f.Wq)}</td>
+                  <td class="num">${fmtPersonas(f.Lq)}</td>
+                  <td class="num"><strong>${fmtBsSimple(f.costo.total)}</strong></td>` : `
+                  <td colspan="3" class="texto-peligro">${f.motivo === 'K < s' ? 'Más cajas que la capacidad máxima' : 'No alcanza: la fila crece sin parar'}</td>`}
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="chart-box"><canvas id="gCostos"></canvas></div>
+      </div>
+    </div>`;
+
+  renderTex(cont);
+  graficoCostos(e, o);
+}
+
+/** Frase de conclusión: «Con 2 cajas abiertas el cliente espera … Con 1 caja también alcanza y ahorras Bs 15/hora». */
+function fraseCajasSimple(e, a, o) {
+  const opt = o.filas.find((f) => f.s === o.s_optimo);
+  const act = o.filas.find((f) => f.s === e.s);
+  if (!opt) return `Ni con ${o.s_max} cajas se alcanza a atender a todos a esa hora. Revisa el tiempo de atención en «Ajustes».`;
+  let t;
+  if (!a.estable || !act?.valido) {
+    t = `Con ${cajasAbiertas(e.s)} la fila crecería sin parar. Abre ${cajasN(opt.s)}: así el cliente espera ${fraseEspera(opt.Wq)} en promedio y el costo es de ${fmtBsSimple(opt.costo.total)}/hora.`;
+  } else {
+    t = `Con ${cajasAbiertas(e.s)} el cliente espera ${fraseEspera(a.Wq)} en promedio.`;
+    const ahorro = act.costo.total - opt.costo.total;
+    if (opt.s < e.s) {
+      t += ` Con ${cajasN(opt.s)} también alcanza (espera ${fraseEspera(opt.Wq)}) y ahorras ${fmtBsSimple(ahorro)}/hora.`;
+    } else if (opt.s > e.s) {
+      t += ` Si abres ${cajasN(opt.s)}, la espera baja a ${fraseEspera(opt.Wq)} y ahorras ${fmtBsSimple(ahorro)}/hora, contando lo que cuesta hacer esperar a los clientes.`;
+    } else {
+      const menos = o.filas.find((f) => f.s === e.s - 1);
+      t += menos?.valido
+        ? ` Es la mejor opción: con ${cajasN(menos.s)} la espera subiría a ${fraseEspera(menos.Wq)}.`
+        : ' Es la mejor opción para esa hora.';
+    }
+  }
+  if (e.K !== null && a.estable && a.perdidos_hora >= 0.05) {
+    t += ` Ojo: unos ${a.perdidos_hora < 1 ? 'pocos' : fmtEntero(a.perdidos_hora)} clientes por hora se van sin comprar porque la fila está llena.`;
+  }
+  return t;
 }
 
 async function usarHoraPico(avisar) {
@@ -245,6 +566,7 @@ function tarjetasColas(e, a) {
   const conK = K !== null;
   const unaCaja = s === 1;
   const tarjetas = [];
+  const { P0f, Lqf, Lf, Wqf, Wf } = formulasColas(e, a);
 
   // ρ
   tarjetas.push(resultado(conK ? 'Intensidad de tráfico' : 'Factor de utilización', L`\rho`, `${fmt(a.rho * 100, 2)} %`,
@@ -253,58 +575,16 @@ function tarjetasColas(e, a) {
       conK ? `Con capacidad limitada ρ puede ser ≥ 1. Utilización real de las cajas: <strong>${fmt(a.utilizacion * 100, 2)} %</strong> (λ̄ / sμ).`
       : 'Indica qué tan ocupadas están las cajas: cerca de 100 % queda poca capacidad libre para absorber aumentos de llegadas.')));
 
-  // P0
-  const P0f = {
-    'M/M/1': [L`P_0 = 1 - \rho`, L`P_0 = 1 - ${tex(a.rho, 4)} = ${tex(a.P0, 4)}`],
-    'M/M/s': [L`P_0 = \left[\sum_{n=0}^{s-1}\dfrac{(\lambda/\mu)^n}{n!} + \dfrac{(\lambda/\mu)^s}{s!\,(1-\rho)}\right]^{-1}`,
-      L`P_0 = \left[${tex(a.suma_P0, 4)} + \dfrac{${tex(a.termino_s, 4)}}{1-${tex(a.rho, 4)}}\right]^{-1} = ${tex(a.P0, 4)}`],
-    'M/M/1/K': Math.abs(a.rho - 1) < 1e-9
-      ? [L`P_0 = \dfrac{1}{K+1}\quad(\rho = 1)`, L`P_0 = \dfrac{1}{${K}+1} = ${tex(a.P0, 4)}`]
-      : [L`P_0 = \dfrac{1-\rho}{1-\rho^{K+1}}`, L`P_0 = \dfrac{1-${tex(a.rho, 4)}}{1-${tex(a.rho, 4)}^{${K + 1}}} = ${tex(a.P0, 4)}`],
-    'M/M/s/K': [L`P_0 = \left[\sum_{n=0}^{s}\dfrac{(\lambda/\mu)^n}{n!} + \sum_{n=s+1}^{K}\dfrac{(\lambda/\mu)^n}{s!\,s^{\,n-s}}\right]^{-1}`,
-      L`P_0 = ${tex(a.P0, 4)}`],
-  }[m];
   tarjetas.push(resultado('Probabilidad de sistema vacío', L`P_0`, `${fmt(a.P0 * 100, 2)} %`,
     formula(P0f[0], P0f[1], 'Probabilidad de que no haya ningún cliente esperando ni siendo atendido.')));
 
-  // Lq
-  const Lqf = {
-    'M/M/1': [L`L_q = \dfrac{\lambda^2}{\mu(\mu-\lambda)}`, L`L_q = \dfrac{${tl}^2}{${tm}(${tm}-${tl})} = ${tex(a.Lq, 4)}`],
-    'M/M/s': [L`L_q = \dfrac{P_0\,(\lambda/\mu)^s\,\rho}{s!\,(1-\rho)^2}`,
-      L`L_q = \dfrac{${tex(a.P0, 4)} \times ${tex(a.termino_s * fact(s), 4)} \times ${tex(a.rho, 4)}}{${s}!\,(1-${tex(a.rho, 4)})^2} = ${tex(a.Lq, 4)}`],
-    'M/M/1/K': [L`L_q = L - (1 - P_0)`, L`L_q = ${tex(a.L, 4)} - (1 - ${tex(a.P0, 4)}) = ${tex(a.Lq, 4)}`],
-    'M/M/s/K': [L`L_q = \sum_{n=s+1}^{K}(n-s)\,P_n`, L`L_q = ${tex(a.Lq, 4)}`],
-  }[m];
-  tarjetas.push(resultado('Clientes en la fila', L`L_q`, `${fmt(a.Lq, 3)} clientes`,
-    formula(Lqf[0], Lqf[1], 'Promedio de clientes que esperan; no incluye a quienes ya están siendo atendidos.')));
+  tarjetas.push(resultado('Clientes en la fila', L`L_q`, `${fmt(a.Lq, 3)} clientes`, formula(...Lqf)));
 
-  // L
-  const Lf = {
-    'M/M/1': [L`L = \dfrac{\lambda}{\mu-\lambda}`, L`L = \dfrac{${tl}}{${tm}-${tl}} = ${tex(a.L, 4)}`],
-    'M/M/s': [L`L = L_q + \dfrac{\lambda}{\mu}`, L`L = ${tex(a.Lq, 4)} + \dfrac{${tl}}{${tm}} = ${tex(a.L, 4)}`],
-    'M/M/1/K': Math.abs(a.rho - 1) < 1e-9
-      ? [L`L = \dfrac{K}{2}\quad(\rho=1)`, L`L = \dfrac{${K}}{2} = ${tex(a.L, 4)}`]
-      : [L`L = \dfrac{\rho}{1-\rho} - \dfrac{(K+1)\,\rho^{K+1}}{1-\rho^{K+1}}`, L`L = ${tex(a.L, 4)}`],
-    'M/M/s/K': [L`L = \sum_{n=0}^{K} n\,P_n`, L`L = ${tex(a.L, 4)}`],
-  }[m];
-  tarjetas.push(resultado('Clientes en el sistema', L`L`, `${fmt(a.L, 3)} clientes`,
-    formula(Lf[0], Lf[1], 'Promedio de clientes en total: tanto en fila como en las cajas.')));
+  tarjetas.push(resultado('Clientes en el sistema', L`L`, `${fmt(a.L, 3)} clientes`, formula(...Lf)));
 
-  // Wq y W
-  const h = (x) => L`${tex(x, 5)}\ \text{h} = ${tex(x * 60, 2)}\ \text{min}`;
-  const Wqf = {
-    'M/M/1': [L`W_q = \dfrac{\lambda}{\mu(\mu-\lambda)}`, L`W_q = \dfrac{${tl}}{${tm}(${tm}-${tl})} = ${h(a.Wq)}`],
-    'M/M/s': [L`W_q = \dfrac{L_q}{\lambda}`, L`W_q = \dfrac{${tex(a.Lq, 4)}}{${tl}} = ${h(a.Wq)}`],
-  }[m] || [L`W_q = \dfrac{L_q}{\bar\lambda}`, L`W_q = \dfrac{${tex(a.Lq, 4)}}{${tex(a.lambda_efectiva, 3)}} = ${h(a.Wq)}`];
-  tarjetas.push(resultado('Tiempo de espera en la fila', L`W_q`, fmtTiempo(a.Wq),
-    formula(Wqf[0], Wqf[1], 'Tiempo promedio que una persona espera antes de empezar a ser atendida.'), true));
+  tarjetas.push(resultado('Tiempo de espera en la fila', L`W_q`, fmtTiempo(a.Wq), formula(...Wqf), true));
 
-  const Wf = {
-    'M/M/1': [L`W = \dfrac{1}{\mu-\lambda}`, L`W = \dfrac{1}{${tm}-${tl}} = ${h(a.W)}`],
-    'M/M/s': [L`W = W_q + \dfrac{1}{\mu}`, L`W = ${tex(a.Wq, 5)} + \dfrac{1}{${tm}} = ${h(a.W)}`],
-  }[m] || [L`W = \dfrac{L}{\bar\lambda}`, L`W = \dfrac{${tex(a.L, 4)}}{${tex(a.lambda_efectiva, 3)}} = ${h(a.W)}`];
-  tarjetas.push(resultado('Tiempo total en el sistema', L`W`, fmtTiempo(a.W),
-    formula(Wf[0], Wf[1], 'Tiempo promedio desde que llega el cliente hasta que termina su atención.')));
+  tarjetas.push(resultado('Tiempo total en el sistema', L`W`, fmtTiempo(a.W), formula(...Wf)));
 
   // Extras
   if (conK) {
@@ -324,6 +604,54 @@ function tarjetasColas(e, a) {
       'Suma el costo de tener cajas abiertas y el costo estimado de los clientes que esperan o reciben atención.')));
 
   return tarjetas.join('');
+}
+
+/** Fórmulas general + sustituida de P0, Lq, L, Wq y W según el modelo (las usan ambos modos). */
+function formulasColas(e, a) {
+  const { lambda: l, mu, K } = e;
+  const m = a.modelo;
+  const tl = tex(l, 3);
+  const tm = tex(mu, 2);
+  const s = e.s;
+  // P0
+  const P0f = {
+    'M/M/1': [L`P_0 = 1 - \rho`, L`P_0 = 1 - ${tex(a.rho, 4)} = ${tex(a.P0, 4)}`],
+    'M/M/s': [L`P_0 = \left[\sum_{n=0}^{s-1}\dfrac{(\lambda/\mu)^n}{n!} + \dfrac{(\lambda/\mu)^s}{s!\,(1-\rho)}\right]^{-1}`,
+      L`P_0 = \left[${tex(a.suma_P0, 4)} + \dfrac{${tex(a.termino_s, 4)}}{1-${tex(a.rho, 4)}}\right]^{-1} = ${tex(a.P0, 4)}`],
+    'M/M/1/K': Math.abs(a.rho - 1) < 1e-9
+      ? [L`P_0 = \dfrac{1}{K+1}\quad(\rho = 1)`, L`P_0 = \dfrac{1}{${K}+1} = ${tex(a.P0, 4)}`]
+      : [L`P_0 = \dfrac{1-\rho}{1-\rho^{K+1}}`, L`P_0 = \dfrac{1-${tex(a.rho, 4)}}{1-${tex(a.rho, 4)}^{${K + 1}}} = ${tex(a.P0, 4)}`],
+    'M/M/s/K': [L`P_0 = \left[\sum_{n=0}^{s}\dfrac{(\lambda/\mu)^n}{n!} + \sum_{n=s+1}^{K}\dfrac{(\lambda/\mu)^n}{s!\,s^{\,n-s}}\right]^{-1}`,
+      L`P_0 = ${tex(a.P0, 4)}`],
+  }[m];
+  // Lq
+  const Lqf = {
+    'M/M/1': [L`L_q = \dfrac{\lambda^2}{\mu(\mu-\lambda)}`, L`L_q = \dfrac{${tl}^2}{${tm}(${tm}-${tl})} = ${tex(a.Lq, 4)}`],
+    'M/M/s': [L`L_q = \dfrac{P_0\,(\lambda/\mu)^s\,\rho}{s!\,(1-\rho)^2}`,
+      L`L_q = \dfrac{${tex(a.P0, 4)} \times ${tex(a.termino_s * fact(s), 4)} \times ${tex(a.rho, 4)}}{${s}!\,(1-${tex(a.rho, 4)})^2} = ${tex(a.Lq, 4)}`],
+    'M/M/1/K': [L`L_q = L - (1 - P_0)`, L`L_q = ${tex(a.L, 4)} - (1 - ${tex(a.P0, 4)}) = ${tex(a.Lq, 4)}`],
+    'M/M/s/K': [L`L_q = \sum_{n=s+1}^{K}(n-s)\,P_n`, L`L_q = ${tex(a.Lq, 4)}`],
+  }[m];
+  // L
+  const Lf = {
+    'M/M/1': [L`L = \dfrac{\lambda}{\mu-\lambda}`, L`L = \dfrac{${tl}}{${tm}-${tl}} = ${tex(a.L, 4)}`],
+    'M/M/s': [L`L = L_q + \dfrac{\lambda}{\mu}`, L`L = ${tex(a.Lq, 4)} + \dfrac{${tl}}{${tm}} = ${tex(a.L, 4)}`],
+    'M/M/1/K': Math.abs(a.rho - 1) < 1e-9
+      ? [L`L = \dfrac{K}{2}\quad(\rho=1)`, L`L = \dfrac{${K}}{2} = ${tex(a.L, 4)}`]
+      : [L`L = \dfrac{\rho}{1-\rho} - \dfrac{(K+1)\,\rho^{K+1}}{1-\rho^{K+1}}`, L`L = ${tex(a.L, 4)}`],
+    'M/M/s/K': [L`L = \sum_{n=0}^{K} n\,P_n`, L`L = ${tex(a.L, 4)}`],
+  }[m];
+  // Wq y W
+  const h = (x) => L`${tex(x, 5)}\ \text{h} = ${tex(x * 60, 2)}\ \text{min}`;
+  const Wqf = {
+    'M/M/1': [L`W_q = \dfrac{\lambda}{\mu(\mu-\lambda)}`, L`W_q = \dfrac{${tl}}{${tm}(${tm}-${tl})} = ${h(a.Wq)}`],
+    'M/M/s': [L`W_q = \dfrac{L_q}{\lambda}`, L`W_q = \dfrac{${tex(a.Lq, 4)}}{${tl}} = ${h(a.Wq)}`],
+  }[m] || [L`W_q = \dfrac{L_q}{\bar\lambda}`, L`W_q = \dfrac{${tex(a.Lq, 4)}}{${tex(a.lambda_efectiva, 3)}} = ${h(a.Wq)}`];
+  const Wf = {
+    'M/M/1': [L`W = \dfrac{1}{\mu-\lambda}`, L`W = \dfrac{1}{${tm}-${tl}} = ${h(a.W)}`],
+    'M/M/s': [L`W = W_q + \dfrac{1}{\mu}`, L`W = ${tex(a.Wq, 5)} + \dfrac{1}{${tm}} = ${h(a.W)}`],
+  }[m] || [L`W = \dfrac{L}{\bar\lambda}`, L`W = \dfrac{${tex(a.L, 4)}}{${tex(a.lambda_efectiva, 3)}} = ${h(a.W)}`];
+  return { P0f, Lqf, Lf, Wqf, Wf };
 }
 
 function fact(n) { let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; }
@@ -384,7 +712,7 @@ function tarjetaOptimizacion(e, o) {
   const conK = e.K !== null;
 
   return `
-    <div class="card seccion">
+    <div class="card seccion" id="cardComparar">
       <h2>Optimización del número de cajas</h2>
       <p class="sub">Mismo λ = ${fmt(e.lambda, 3)} clientes/h, μ = ${fmt(e.mu, 2)} clientes/h${conK ? ` y K = ${e.K}` : ''}; se varía s de 1 a ${o.s_max}.</p>
       <p class="formula-nota">Compara cuántos clientes y cuánto tiempo de espera habría con distintas cantidades de cajas. “Óptimo” marca la opción con menor costo total por hora; “Actual” indica la configuración seleccionada.</p>
@@ -472,9 +800,9 @@ function graficoCostos(e, o) {
     data: {
       labels: validas.map((f) => `${f.s} caja${f.s > 1 ? 's' : ''}`),
       datasets: [
-        { label: 'Costo de cajeros s·Cs', data: validas.map((f) => f.costo.cajeros), backgroundColor: COLOR.naranja, borderRadius: 4, stack: 'c' },
+        { label: S('Sueldos de cajeros', 'Costo de cajeros s·Cs'), data: validas.map((f) => f.costo.cajeros), backgroundColor: COLOR.naranja, borderRadius: 4, stack: 'c' },
         {
-          label: 'Costo de espera L·Cw', data: validas.map((f) => f.costo.espera), borderRadius: 4, stack: 'c',
+          label: S('Costo de hacer esperar', 'Costo de espera L·Cw'), data: validas.map((f) => f.costo.espera), borderRadius: 4, stack: 'c',
           backgroundColor: validas.map((f) => (f.s === o.s_optimo ? COLOR.acento : COLOR.primario)),
         },
       ],
@@ -517,7 +845,8 @@ function iniciarSimulacion(card) {
     <div class="card-header">
       <div>
         <h2>Simulación animada</h2>
-        <p class="sub">Clientes que llegan al azar (Poisson, tasa λ), hacen una sola fila y se atienden en s cajas con tiempos exponenciales (media 1/μ).</p>
+        <p class="sub">${S('Mira cómo se forma la fila: los clientes llegan al azar, hacen una sola fila y pasan a la primera caja libre.',
+          'Clientes que llegan al azar (Poisson, tasa λ), hacen una sola fila y se atienden en s cajas con tiempos exponenciales (media 1/μ).')}</p>
       </div>
       <div class="acciones-fila sin-margen">
         <button class="btn btn-primario" id="simPlay">${ico('play')} Iniciar</button>
@@ -537,8 +866,8 @@ function iniciarSimulacion(card) {
       <span><i style="background:var(--sim-sale)"></i>Atendido (sale)</span>
       <span><i style="background:${COLOR.peligro}"></i>Rechazado (sistema lleno)</span>
     </div>
-    <p class="formula-nota">La animación representa clientes que llegan, esperan en la fila y pasan a una caja libre. Si hay límite K y está lleno, una nueva llegada se rechaza; la velocidad solo acelera o ralentiza la demostración.</p>
-    <p class="formula-nota">Los promedios observados se acercan a los valores teóricos (L<sub>q</sub>, L, W<sub>q</sub>) a medida que avanza la simulación.</p>`;
+    <p class="formula-nota">${S('Mientras más tiempo corre la simulación, más se parecen sus promedios a los calculados arriba.',
+      'La animación muestra clientes que llegan, esperan y pasan a una caja libre. Si hay límite K y el sistema está lleno, la nueva llegada se rechaza. Los promedios observados se acercan a los valores teóricos (L<sub>q</sub>, L, W<sub>q</sub>) a medida que avanza la simulación. La velocidad solo acelera o ralentiza la demostración.')}</p>`;
 
   sim.canvas = document.getElementById('simCanvas');
   sim.colores = {
@@ -780,7 +1109,17 @@ function pintarStats() {
   const hh = Math.floor(t / 60);
   const mm = Math.floor(t % 60);
   const prom = (x) => (t > 0 ? x / t : 0);
-  const teorico = (v, f) => (teo?.estable ? `<small>teórico ${f(v)}</small>` : '');
+  const teorico = (v, f) => (teo?.estable ? `<small>${S('calculado', 'teórico')} ${f(v)}</small>` : '');
+  if (esSimple()) {
+    const esperaMin = st.inicios ? st.esperaTotal / st.inicios : 0;
+    el.innerHTML = `
+      <div class="sim-stat"><span>Tiempo simulado</span><strong>${hh} h ${String(mm).padStart(2, '0')} min</strong></div>
+      <div class="sim-stat vivo"><span>En fila ahora</span><strong>${sim.fila.length}</strong></div>
+      <div class="sim-stat"><span>Atendidos</span><strong>${st.atendidos}</strong>${sim.params.K !== null ? `<small>se fueron ${st.rechazados}</small>` : ''}</div>
+      <div class="sim-stat"><span>Personas en fila (promedio)</span><strong>${fmtPersonas(prom(st.areaQ))}</strong>${teorico(teo?.Lq, fmtPersonas)}</div>
+      <div class="sim-stat"><span>Espera promedio</span><strong>${fmtDuracion(esperaMin / 60)}</strong>${teorico(teo?.Wq, fmtDuracion)}</div>`;
+    return;
+  }
   el.innerHTML = `
     <div class="sim-stat"><span>Tiempo simulado</span><strong>${hh} h ${String(mm).padStart(2, '0')} min</strong></div>
     <div class="sim-stat vivo"><span>En fila ahora</span><strong>${sim.fila.length}</strong></div>

@@ -1,6 +1,7 @@
 /**
- * Datos de ejemplo: 10 productos típicos de un minimarket boliviano (precios en Bs)
- * y 300 ventas distribuidas en los últimos 30 días con horarios realistas.
+ * Datos de ejemplo: 10 productos típicos de un minimarket boliviano (precios en Bs),
+ * 300 ventas (carritos = clientes) distribuidas en los últimos 30 días con horarios realistas
+ * y algunos pedidos a proveedores (recibidos y pendientes).
  *
  * Uso:
  *   - Automático al iniciar el servidor si la BD está vacía.
@@ -23,6 +24,15 @@ const PRODUCTOS = [
   ['Detergente Ace 900 g',           'Limpieza',   40, 14.50, 17.50, 55, 15, 5,  800],
 ];
 
+// Pedidos de ejemplo: [índice del producto, cantidad, proveedor, pedido hace N días, recibido hace N días | null]
+// La fecha estimada de llegada es la fecha del pedido + L. El de Café está en camino.
+const PEDIDOS = [
+  [0, 480, 'Distribuidora Grano de Oro', 25, 22],
+  [7, 420, 'Embol S.A.',                 15, 13],
+  [6,  90, 'Granja Avícola Santa Cruz',   8,  6],
+  [8, 120, 'Café Copacabana',             2, null],
+];
+
 const CONFIG_CAJA = {
   num_cajas: 2,
   tiempo_atencion_min: 3,
@@ -39,6 +49,8 @@ const PESO_HORA = {
 };
 
 const CANTIDAD_PESOS = { 1: 55, 2: 25, 3: 12, 4: 5, 5: 3 };
+// Productos distintos en un carrito
+const ITEMS_PESOS = { 1: 50, 2: 28, 3: 14, 4: 8 };
 
 // Generador pseudoaleatorio con semilla (resultados reproducibles)
 function mulberry32(seed) {
@@ -62,10 +74,14 @@ function elegirPonderado(pesos, rand) {
 }
 
 
-function generarVentas(productoIds, demandas, preciosVenta, total = 300, dias = 30, seed = 2026) {
+/**
+ * Genera `total` ventas (carritos). Cada carrito es UN cliente que llega a la caja,
+ * así que la tasa de llegadas λ se calcula contando carritos, no productos.
+ * Con la semilla 2032 la hora pico queda en 12:00–13:00 (40 clientes en 30 días, λ ≈ 1,33).
+ */
+function generarVentas(productoIds, demandas, preciosVenta, total = 300, dias = 30, seed = 2032) {
   const rand = mulberry32(seed);
   const pesosProducto = Object.fromEntries(productoIds.map((id, i) => [id, demandas[i]]));
-  const precioPorProducto = Object.fromEntries(productoIds.map((id, i) => [id, preciosVenta[i]]));
   const ahora = new Date();
   const ventas = [];
 
@@ -76,15 +92,35 @@ function generarVentas(productoIds, demandas, preciosVenta, total = 300, dias = 
     fecha.setDate(ahora.getDate() - diasAtras);
     fecha.setHours(hora, Math.floor(rand() * 60), Math.floor(rand() * 60), 0);
 
-    const producto_id = Number(elegirPonderado(pesosProducto, rand));
+    // Productos distintos del carrito
+    const nItems = Number(elegirPonderado(ITEMS_PESOS, rand));
+    const items = new Map();
+    for (let k = 0; k < nItems * 3 && items.size < nItems; k++) {
+      const id = Number(elegirPonderado(pesosProducto, rand));
+      if (!items.has(id)) items.set(id, Number(elegirPonderado(CANTIDAD_PESOS, rand)));
+    }
     ventas.push({
-      producto_id,
-      cantidad: Number(elegirPonderado(CANTIDAD_PESOS, rand)),
-      precio_unitario: precioPorProducto[producto_id],
       fecha_hora: formatearFechaLocal(fecha),
+      items: [...items].map(([producto_id, cantidad]) => ({ producto_id, cantidad })),
     });
   }
   return ventas.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora));
+}
+
+function generarPedidos(productoIds, ahora = new Date()) {
+  const haceDias = (n, h = 10) => { const f = new Date(ahora); f.setDate(f.getDate() - n); f.setHours(h, 0, 0, 0); return f; };
+  return PEDIDOS.map(([i, cantidad, proveedor, pedidoHace, recibidoHace]) => {
+    const fechaPedido = haceDias(pedidoHace, 9);
+    const estimada = new Date(fechaPedido);
+    estimada.setDate(estimada.getDate() + Math.ceil(PRODUCTOS[i][7]));
+    return {
+      producto_id: productoIds[i], cantidad, proveedor,
+      fecha_pedido: formatearFechaLocal(fechaPedido),
+      fecha_estimada: formatearFechaLocal(estimada).slice(0, 10),
+      estado: recibidoHace === null ? 'pendiente' : 'recibido',
+      fecha_recibido: recibidoHace === null ? null : formatearFechaLocal(haceDias(recibidoHace, 11)),
+    };
+  });
 }
 
 function sembrarDatos(db, { forzar = false } = {}) {
@@ -93,8 +129,8 @@ function sembrarDatos(db, { forzar = false } = {}) {
 
   const tx = db.transaction(() => {
     db.exec(`
-      DELETE FROM ventas; DELETE FROM tickets; DELETE FROM productos; DELETE FROM config_caja;
-      DELETE FROM sqlite_sequence WHERE name IN ('tickets', 'ventas', 'productos', 'config_caja');
+      DELETE FROM ventas; DELETE FROM tickets; DELETE FROM pedidos; DELETE FROM productos; DELETE FROM config_caja;
+      DELETE FROM sqlite_sequence WHERE name IN ('tickets', 'ventas', 'pedidos', 'productos', 'config_caja');
     `);
 
     const insProd = db.prepare(`
@@ -102,15 +138,28 @@ function sembrarDatos(db, { forzar = false } = {}) {
                              porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const ids = PRODUCTOS.map((p) => Number(insProd.run(...p).lastInsertRowid));
+    const precio = Object.fromEntries(ids.map((id, i) => [id, { venta: PRODUCTOS[i][4], costo: PRODUCTOS[i][3] }]));
 
     const insTicket = db.prepare('INSERT INTO tickets (fecha_hora) VALUES (@fecha_hora)');
     const insVenta = db.prepare(`
-      INSERT INTO ventas (ticket_id, producto_id, cantidad, precio_unitario, fecha_hora)
-      VALUES (@ticket_id, @producto_id, @cantidad, @precio_unitario, @fecha_hora)`);
+      INSERT INTO ventas (ticket_id, producto_id, cantidad, precio_unitario, costo_unitario, fecha_hora)
+      VALUES (@ticket_id, @producto_id, @cantidad, @precio_unitario, @costo_unitario, @fecha_hora)`);
     for (const venta of generarVentas(ids, PRODUCTOS.map((p) => p[8]), PRODUCTOS.map((p) => p[4]))) {
-      const ticket_id = Number(insTicket.run(venta).lastInsertRowid);
-      insVenta.run({ ...venta, ticket_id });
+      const ticket_id = Number(insTicket.run({ fecha_hora: venta.fecha_hora }).lastInsertRowid);
+      for (const item of venta.items) {
+        insVenta.run({
+          ticket_id, producto_id: item.producto_id, cantidad: item.cantidad,
+          precio_unitario: precio[item.producto_id].venta,
+          costo_unitario: precio[item.producto_id].costo,
+          fecha_hora: venta.fecha_hora,
+        });
+      }
     }
+
+    const insPedido = db.prepare(`
+      INSERT INTO pedidos (producto_id, cantidad, proveedor, fecha_pedido, fecha_estimada, estado, fecha_recibido)
+      VALUES (@producto_id, @cantidad, @proveedor, @fecha_pedido, @fecha_estimada, @estado, @fecha_recibido)`);
+    for (const p of generarPedidos(ids)) insPedido.run(p);
 
     db.prepare(`
       INSERT INTO config_caja (num_cajas, tiempo_atencion_min, capacidad_maxima,
@@ -119,11 +168,11 @@ function sembrarDatos(db, { forzar = false } = {}) {
               @costo_cajero_hora, @costo_espera_cliente_hora)`).run(CONFIG_CAJA);
   });
   tx();
-  console.log('Datos de ejemplo cargados: 10 productos, 300 ventas, 1 configuración de caja.');
+  console.log(`Datos de ejemplo cargados: ${PRODUCTOS.length} productos, 300 ventas (carritos), ${PEDIDOS.length} pedidos, 1 configuración de caja.`);
   return true;
 }
 
-module.exports = { sembrarDatos };
+module.exports = { sembrarDatos, PRODUCTOS, PEDIDOS, generarVentas };
 
 // Ejecución directa: npm run seed
 if (require.main === module) {

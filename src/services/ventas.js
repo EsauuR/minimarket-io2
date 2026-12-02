@@ -1,15 +1,16 @@
 /**
- * Caja / Ventas: registro de ventas, historial, demanda real y tasa de llegadas λ.
+ * Caja / Ventas: registro de ventas (carritos), historial, demanda real y tasa de llegadas λ.
  *
  * Período de observación: los últimos N días COMPLETOS (de ayer hacia atrás).
  * El día de hoy se excluye porque todavía no termina y sesgaría los promedios.
  */
 const { db } = require('../db/database');
 const { ErrorValidacion, ErrorNoEncontrado } = require('../errores');
-const { formatearFechaLocal, esFechaISO } = require('../fechas');
+const { formatearFechaLocal, esFechaISO, contarDiaSemana } = require('../fechas');
 const { eoqBasico, analizarProducto, DIAS_ANIO } = require('./inventarios');
 
 const MAX_HISTORIAL = 500;
+const r2 = (n) => Math.round(n * 100) / 100;
 
 // ---------- Registro de ticket ----------
 const registrarTx = db.transaction((lineas) => {
@@ -33,8 +34,8 @@ const registrarTx = db.transaction((lineas) => {
   const descontar = db.prepare(
     'UPDATE productos SET stock_actual = stock_actual - ? WHERE id = ? AND stock_actual >= ?');
   const insertarLinea = db.prepare(`
-    INSERT INTO ventas (ticket_id, producto_id, cantidad, precio_unitario, fecha_hora)
-    VALUES (@ticket_id, @producto_id, @cantidad, @precio_unitario, @fecha_hora)`);
+    INSERT INTO ventas (ticket_id, producto_id, cantidad, precio_unitario, costo_unitario, fecha_hora)
+    VALUES (@ticket_id, @producto_id, @cantidad, @precio_unitario, @costo_unitario, @fecha_hora)`);
 
   const lineasTicket = productos.map(({ producto, producto_id, cantidad }, indice) => {
     const actualizado = descontar.run(cantidad, producto_id, cantidad);
@@ -45,16 +46,17 @@ const registrarTx = db.transaction((lineas) => {
       );
     }
     const precio_unitario = producto.precio_venta;
-    const info = insertarLinea.run({
-      ticket_id, producto_id, cantidad, precio_unitario, fecha_hora,
-    });
+    const costo_unitario = producto.costo_unitario;
+    const info = insertarLinea.run({ ticket_id, producto_id, cantidad, precio_unitario, costo_unitario, fecha_hora });
     return {
       id: Number(info.lastInsertRowid),
       producto_id,
       producto: producto.nombre,
       cantidad,
       precio_unitario,
+      costo_unitario,
       importe: Math.round(cantidad * precio_unitario * 100) / 100,
+      ganancia: Math.round(cantidad * (precio_unitario - costo_unitario) * 100) / 100,
     };
   });
 
@@ -66,34 +68,46 @@ const registrarTx = db.transaction((lineas) => {
     lineas: lineasTicket,
     unidades: lineasTicket.reduce((total, linea) => total + linea.cantidad, 0),
     total: Math.round(lineasTicket.reduce((total, linea) => total + linea.importe, 0) * 100) / 100,
+    ganancia: Math.round(lineasTicket.reduce((total, linea) => total + linea.ganancia, 0) * 100) / 100,
+  };
+  const venta = {
+    ...(lineasTicket.length === 1 ? lineasTicket[0] : {}),
+    id: ticket.id,
+    fecha_hora,
+    items: lineasTicket.map((linea) => ({ ...linea, subtotal: linea.importe })),
+    unidades: ticket.unidades,
+    total: ticket.total,
+    ganancia: ticket.ganancia,
   };
   return {
     ticket,
+    venta,
     productos: productosActualizados,
-    ...(lineasTicket.length === 1 ? { venta: { ...lineasTicket[0], fecha_hora, ticket_id }, producto: productosActualizados[0] } : {}),
+    ...(lineasTicket.length === 1 ? { producto: productosActualizados[0] } : {}),
   };
 });
 
 function registrar(datos = {}) {
-  const crudas = Array.isArray(datos.lineas)
-    ? datos.lineas
+  const campoLineas = Array.isArray(datos.items) && !Array.isArray(datos.lineas) ? 'items' : 'lineas';
+  const crudas = Array.isArray(datos.lineas) ? datos.lineas
+    : Array.isArray(datos.items) ? datos.items
     : (datos.producto_id !== undefined || datos.cantidad !== undefined ? [datos] : []);
   const errores = {};
-  if (!crudas.length) errores.lineas = 'Agrega al menos un producto al ticket.';
+  if (!crudas.length) errores[campoLineas] = 'Agrega al menos un producto al ticket.';
   const cantidades = new Map();
   crudas.forEach((linea, indice) => {
     const producto_id = Number(linea?.producto_id);
     const cantidad = Number(linea?.cantidad);
     if (!Number.isInteger(producto_id) || producto_id < 1) {
-      errores[`lineas.${indice}.producto_id`] = 'Selecciona un producto.';
+      errores[campoLineas] = 'Selecciona un producto.';
     }
     if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 10000) {
-      errores[`lineas.${indice}.cantidad`] = 'La cantidad debe ser un entero entre 1 y 10 000.';
+      errores[campoLineas] = 'La cantidad debe ser un entero entre 1 y 10 000.';
     }
     if (Number.isInteger(producto_id) && producto_id > 0 && Number.isInteger(cantidad) && cantidad > 0) {
       cantidades.set(producto_id, (cantidades.get(producto_id) || 0) + cantidad);
       if (cantidades.get(producto_id) > 10000) {
-        errores[`lineas.${indice}.cantidad`] = 'El total por producto no puede superar 10 000 unidades.';
+        errores[campoLineas] = 'El total por producto no puede superar 10 000 unidades.';
       }
     }
   });
@@ -102,11 +116,12 @@ function registrar(datos = {}) {
 }
 
 // ---------- Historial ----------
+
 function listar({ desde, hasta, producto_id, limite = 50 } = {}) {
   const errores = {};
-  if (desde && !esFechaISO(desde)) errores.desde = 'Fecha inválida.';
-  if (hasta && !esFechaISO(hasta)) errores.hasta = 'Fecha inválida.';
-  if (desde && hasta && desde > hasta) errores.hasta = 'La fecha final debe ser posterior a la inicial.';
+  if (desde && !esFechaISO(desde)) errores.desde = 'La fecha «desde» no es válida.';
+  if (hasta && !esFechaISO(hasta)) errores.hasta = 'La fecha «hasta» no es válida.';
+  if (desde && hasta && desde > hasta) errores.hasta = 'La fecha final debe ser igual o posterior a la inicial.';
   if (Object.keys(errores).length) throw new ErrorValidacion(errores);
 
   const cond = ['EXISTS (SELECT 1 FROM ventas vf WHERE vf.ticket_id = t.id)'];
@@ -121,7 +136,9 @@ function listar({ desde, hasta, producto_id, limite = 50 } = {}) {
 
   const resumen = db.prepare(`
     SELECT COUNT(DISTINCT t.id) AS transacciones, COALESCE(SUM(v.cantidad), 0) AS unidades,
-           ROUND(COALESCE(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 0), 2) AS importe
+           ROUND(COALESCE(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 0), 2) AS importe,
+           ROUND(COALESCE(SUM(v.cantidad * (COALESCE(v.precio_unitario, p.precio_venta) -
+             COALESCE(v.costo_unitario, p.costo_unitario))), 0), 2) AS ganancia
     FROM tickets t
     LEFT JOIN ventas v ON v.ticket_id = t.id
     LEFT JOIN productos p ON p.id = v.producto_id ${where}`).get(params);
@@ -129,11 +146,14 @@ function listar({ desde, hasta, producto_id, limite = 50 } = {}) {
   const tickets = db.prepare(`
     SELECT t.id, t.fecha_hora FROM tickets t ${where}
     ORDER BY t.fecha_hora DESC, t.id DESC
-    LIMIT @limite`).all({ ...params, limite: Math.min(Math.max(limite, 1), MAX_HISTORIAL) });
+    LIMIT @limite`).all({ ...params, limite: Math.min(Math.max(Number(limite) || 50, 1), MAX_HISTORIAL) });
   const lineas = tickets.length ? db.prepare(`
     SELECT v.id, v.ticket_id, v.producto_id, p.nombre AS producto, v.cantidad,
            COALESCE(v.precio_unitario, p.precio_venta) AS precio_unitario,
-           ROUND(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta), 2) AS importe
+           COALESCE(v.costo_unitario, p.costo_unitario) AS costo_unitario,
+           ROUND(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta), 2) AS importe,
+           ROUND(v.cantidad * (COALESCE(v.precio_unitario, p.precio_venta) -
+             COALESCE(v.costo_unitario, p.costo_unitario)), 2) AS ganancia
     FROM ventas v JOIN productos p ON p.id = v.producto_id
     WHERE v.ticket_id IN (${tickets.map(() => '?').join(',')})
     ORDER BY v.ticket_id, v.id`).all(...tickets.map((ticket) => ticket.id)) : [];
@@ -143,12 +163,16 @@ function listar({ desde, hasta, producto_id, limite = 50 } = {}) {
     const detalle = porTicket.get(ticket.id);
     const unidades = detalle.reduce((total, linea) => total + linea.cantidad, 0);
     const importe = Math.round(detalle.reduce((total, linea) => total + linea.importe, 0) * 100) / 100;
+    const ganancia = Math.round(detalle.reduce((total, linea) => total + linea.ganancia, 0) * 100) / 100;
     return {
       id: ticket.id,
       fecha_hora: ticket.fecha_hora,
       lineas: detalle,
       unidades,
       importe,
+      ganancia,
+      total: importe,
+      detalle: detalle.map((linea) => `${linea.cantidad} × ${linea.producto}`).join(' · '),
       producto: detalle.length === 1 ? detalle[0].producto : detalle.map((linea) => linea.producto).join(', '),
       cantidad: unidades,
       precio_unitario: detalle.length === 1 ? detalle[0].precio_unitario : null,
@@ -160,6 +184,27 @@ function listar({ desde, hasta, producto_id, limite = 50 } = {}) {
 
 function ventasDeHoy() {
   return listar({ desde: formatearFechaLocal().slice(0, 10), limite: 20 });
+}
+
+/** Detalle de una venta (para volver a mostrar el comprobante). */
+function obtener(id) {
+  const v = db.prepare('SELECT * FROM tickets WHERE id = ?').get(Number(id));
+  if (!v) throw new ErrorNoEncontrado('La venta no existe.');
+  const items = db.prepare(`
+    SELECT i.producto_id, p.nombre AS producto, i.cantidad,
+           COALESCE(i.precio_unitario, p.precio_venta) AS precio_unitario,
+           COALESCE(i.costo_unitario, p.costo_unitario) AS costo_unitario,
+           ROUND(i.cantidad * COALESCE(i.precio_unitario, p.precio_venta), 2) AS subtotal,
+           ROUND(i.cantidad * (COALESCE(i.precio_unitario, p.precio_venta) -
+             COALESCE(i.costo_unitario, p.costo_unitario)), 2) AS ganancia
+    FROM ventas i JOIN productos p ON p.id = i.producto_id
+    WHERE i.ticket_id = ? ORDER BY i.id`).all(v.id);
+  return {
+    id: v.id, fecha_hora: v.fecha_hora, items,
+    unidades: items.reduce((s, l) => s + l.cantidad, 0),
+    total: r2(items.reduce((s, l) => s + l.subtotal, 0)),
+    ganancia: r2(items.reduce((s, l) => s + l.ganancia, 0)),
+  };
 }
 
 // ---------- Período de observación ----------
@@ -177,8 +222,6 @@ function periodo(dias) {
     .get({ ini: `-${dias} days` });
 }
 
-const FILTRO_PERIODO = `date(v.fecha_hora) BETWEEN @desde AND @hasta`;
-
 // ---------- Demanda real ----------
 /**
  * d_real = (unidades vendidas en N días / N) · 365
@@ -187,10 +230,11 @@ function demandaReal(diasParam) {
   const dias = leerDias(diasParam);
   const per = periodo(dias);
   const filas = db.prepare(`
-    SELECT p.*, COALESCE(SUM(v.cantidad), 0) AS unidades_periodo,
-           COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) AS transacciones_periodo
+    SELECT p.*, COALESCE(SUM(CASE WHEN t.id IS NOT NULL THEN v.cantidad ELSE 0 END), 0) AS unidades_periodo,
+           COUNT(DISTINCT t.id) AS transacciones_periodo
     FROM productos p
-    LEFT JOIN ventas v ON v.producto_id = p.id AND ${FILTRO_PERIODO}
+    LEFT JOIN ventas v ON v.producto_id = p.id
+    LEFT JOIN tickets t ON t.id = v.ticket_id AND date(t.fecha_hora) BETWEEN @desde AND @hasta
     GROUP BY p.id ORDER BY p.nombre`).all(per);
 
   const productos = filas.map((p) => {
@@ -237,19 +281,37 @@ function actualizarDemanda({ ids = null, dias } = {}) {
 }
 
 // ---------- Tasa de llegadas λ por hora ----------
+function leerDiaSemana(dia) {
+  if (dia === undefined || dia === null || dia === '') return null;
+  const n = Number(dia);
+  if (!Number.isInteger(n) || n < 0 || n > 6) {
+    throw new ErrorValidacion({ dia: 'El día de la semana debe ser un entero de 0 (domingo) a 6 (sábado).' });
+  }
+  return n;
+}
+
 /**
  * Cada ticket = un cliente.
  * λ_h = (clientes que llegaron en la franja h durante el período) / (días del período)   [clientes/hora]
+ *
+ * Con `dia` (0 = domingo … 6 = sábado) solo se cuentan las ventas de ese día de la semana
+ * y se divide entre las veces que ese día aparece en el período:
+ * λ_{d,h} = (clientes del día d en la franja h) / (número de días d en el período).
  */
-function llegadasPorHora(diasParam) {
+function llegadasPorHora(diasParam, diaParam) {
   const dias = leerDias(diasParam);
+  const dia = leerDiaSemana(diaParam);
   const per = periodo(dias);
+  const filtroDia = dia === null ? '' : 'AND CAST(strftime(\'%w\', t.fecha_hora) AS INTEGER) = @dia';
   const conteo = db.prepare(`
     SELECT CAST(strftime('%H', t.fecha_hora) AS INTEGER) AS hora, COUNT(*) AS clientes
     FROM tickets t
     WHERE date(t.fecha_hora) BETWEEN @desde AND @hasta
       AND EXISTS (SELECT 1 FROM ventas v WHERE v.ticket_id = t.id)
-    GROUP BY hora ORDER BY hora`).all(per);
+      ${filtroDia}
+    GROUP BY hora ORDER BY hora`).all(dia === null ? per : { ...per, dia });
+  // Días que se observaron: todo el período, o solo las veces que aparece ese día de la semana
+  const observados = dia === null ? dias : contarDiaSemana(per.desde, per.hasta, dia);
 
   const mapa = Object.fromEntries(conteo.map((r) => [r.hora, r.clientes]));
   const horasConDatos = conteo.map((r) => r.hora);
@@ -260,7 +322,7 @@ function llegadasPorHora(diasParam) {
   const porHora = [];
   for (let h = desdeH; h <= hastaH; h++) {
     const clientes = mapa[h] || 0;
-    porHora.push({ hora: h, clientes, lambda: clientes / dias });
+    porHora.push({ hora: h, clientes, lambda: observados ? clientes / observados : 0 });
   }
 
   const total = porHora.reduce((s, r) => s + r.clientes, 0);
@@ -269,10 +331,12 @@ function llegadasPorHora(diasParam) {
 
   return {
     dias, ...per, porHora, pico,
+    dia_semana: dia,
+    dias_observados: observados,
     total_clientes: total,
-    lambda_promedio: total / (dias * horasAtencion), // promedio sobre el horario de atención
+    lambda_promedio: observados ? total / (observados * horasAtencion) : 0, // promedio sobre el horario de atención
     horas_atencion: horasAtencion,
   };
 }
 
-module.exports = { registrar, listar, ventasDeHoy, demandaReal, actualizarDemanda, llegadasPorHora };
+module.exports = { registrar, listar, ventasDeHoy, obtener, demandaReal, actualizarDemanda, llegadasPorHora };

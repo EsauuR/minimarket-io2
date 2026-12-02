@@ -8,4 +8,14 @@ function formatearFechaLocal(d = new Date()) {
 
 const esFechaISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
-module.exports = { formatearFechaLocal, esFechaISO };
+/** Cuántas veces aparece el día de la semana `dia` (0 = domingo) entre dos fechas ISO, ambas incluidas. */
+function contarDiaSemana(desde, hasta, dia) {
+  const fin = new Date(`${hasta}T12:00:00Z`);
+  let n = 0;
+  for (const d = new Date(`${desde}T12:00:00Z`); d <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
+    if (d.getUTCDay() === dia) n++;
+  }
+  return n;
+}
+
+module.exports = { formatearFechaLocal, esFechaISO, contarDiaSemana };

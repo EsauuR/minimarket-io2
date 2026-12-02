@@ -97,14 +97,14 @@ function tarjetaModelo(m) {
     <div class="card modelo-formula">
       <h3>${m.titulo}</h3>
       <p>${m.texto}</p>
-      ${m.formulas.map((f) => formula(f)).join('')}
+      ${m.formulas.map((f) => formulaVisible(f)).join('')}
     </div>`;
 }
 
 vistas.acerca = async function () {
   const P = PROYECTO;
   $contenido.innerHTML = `
-    <section class="hero-acerca">
+    <section class="hero-acerca" id="acercaHero">
       <span class="etiqueta">${ico('graduation-cap')} ${esc(P.materia)} · ${esc(P.gestion)}</span>
       <h2>${esc(P.titulo)}</h2>
       <p>Sistema web que integra la <strong>Teoría de Inventarios</strong> y la <strong>Teoría de Colas</strong>
@@ -118,7 +118,7 @@ vistas.acerca = async function () {
     </section>
 
     <div class="grid grid-2">
-      <div class="card">
+      <div class="card" id="acercaObjetivos">
         <h2 class="icono-titulo"><span class="ico">${ico('target')}</span> Objetivo general</h2>
         <p>Desarrollar un sistema de gestión que, a partir de las ventas registradas, determine la política óptima de
           inventario de cada producto y el número óptimo de cajas para minimizar los costos de operación y el tiempo de espera de los clientes.</p>
@@ -132,7 +132,7 @@ vistas.acerca = async function () {
         </ul>
       </div>
 
-      <div class="card">
+      <div class="card" id="acercaConexion">
         <h2 class="icono-titulo"><span class="ico violeta">${ico('workflow')}</span> Cómo se conectan los módulos</h2>
         <ul class="lista-objetivos">
           <li>${ico('shopping-cart')} <span><strong>Caja / Ventas</strong> registra cada venta y descuenta el stock.</span></li>
@@ -148,20 +148,20 @@ vistas.acerca = async function () {
     </div>
 
     <h2 class="titulo-seccion icono-titulo"><span class="ico">${ico('package')}</span> Teoría de Inventarios</h2>
-    <div class="grid grid-modelos">${MODELOS_INVENTARIO.map(tarjetaModelo).join('')}</div>
+    <div class="grid grid-modelos" id="acercaInventarios">${MODELOS_INVENTARIO.map(tarjetaModelo).join('')}</div>
 
     <h2 class="titulo-seccion icono-titulo"><span class="ico verde">${ico('users')}</span> Teoría de Colas</h2>
-    <div class="grid grid-modelos">${MODELOS_COLAS.map(tarjetaModelo).join('')}</div>
+    <div class="grid grid-modelos" id="acercaColas">${MODELOS_COLAS.map(tarjetaModelo).join('')}</div>
 
-    <div class="card seccion">
+    <div class="card seccion" id="acercaOptimizacion">
       <h2 class="icono-titulo"><span class="ico violeta">${ico('scale')}</span> Optimización del número de cajas</h2>
       <p class="sub" style="margin-top:0">Se evalúa s = 1, …, 6 y se elige la configuración estable de menor costo total por hora.</p>
-      ${formula(L`CT(s) = s\,C_s + L(s)\,C_w`, null,
+      ${formulaVisible(L`CT(s) = s\,C_s + L(s)\,C_w`, null,
         'C<sub>s</sub>: costo de un cajero por hora · C<sub>w</sub>: costo de espera de un cliente por hora · L(s): clientes promedio en el sistema con s cajas.')}
     </div>
 
     <div class="grid grid-2 seccion">
-      <div class="card">
+      <div class="card" id="acercaEquipo">
         <h2 class="icono-titulo"><span class="ico">${ico('users-round')}</span> Integrantes del grupo</h2>
         <div class="integrantes">
           ${P.integrantes.map((p) => `

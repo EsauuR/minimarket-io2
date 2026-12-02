@@ -12,14 +12,17 @@ const $overlay = document.getElementById('overlay');
 
 let usuarioActual = null;
 
+// Títulos según el modo: [simple, académico]
 const TITULOS = {
-  dashboard: 'Dashboard',
-  inventarios: 'Inventarios',
-  decisiones: 'Teoría de decisiones',
-  caja: 'Caja / Ventas',
-  colas: 'Colas',
-  acerca: 'Acerca del proyecto',
+  dashboard: ['Inicio', 'Dashboard'],
+  inventarios: ['Inventario', 'Inventarios'],
+  decisiones: ['Decisiones', 'Teoría de decisiones'],
+  caja: ['Caja / Ventas', 'Caja / Ventas'],
+  pedidos: ['Pedidos', 'Pedidos'],
+  colas: ['Atención en caja', 'Colas'],
+  acerca: ['Acerca del proyecto', 'Acerca del proyecto'],
 };
+const tituloVista = (v) => S(...TITULOS[v]);
 
 // ---------- Enrutador ----------
 let navegacionId = 0;
@@ -35,8 +38,8 @@ async function navegar() {
     a.classList.toggle('activo', activo);
     if (activo) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  $titulo.textContent = TITULOS[vista];
-  document.title = `${TITULOS[vista]} · OptiMarket`;
+  $titulo.textContent = tituloVista(vista);
+  document.title = `${tituloVista(vista)} · OptiMarket`;
   cerrarMenu();
   cerrarModal();
   limpiarGraficos();
@@ -50,6 +53,7 @@ async function navegar() {
     void $contenido.offsetWidth;
     $contenido.classList.add('entrando');
     setTimeout(() => { if (id === navegacionId) $contenido.classList.remove('entrando'); }, 900);
+    window.dispatchEvent(new CustomEvent('vistalista', { detail: { vista } }));
   } catch (err) {
     if (id !== navegacionId || err.status === 401) return;
     console.error(err);
@@ -60,6 +64,12 @@ async function navegar() {
 window.addEventListener('hashchange', navegar);
 // Al cambiar el tema se vuelve a dibujar la vista para que los gráficos tomen los nuevos colores
 window.addEventListener('temacambiado', () => { if (usuarioActual) navegar(); });
+// Al cambiar entre modo simple y académico se vuelve a dibujar la vista con el otro nivel de detalle
+window.addEventListener('modocambiado', () => {
+  if (!usuarioActual) return;
+  navegar();
+  toast(esAcademico() ? 'Modo académico: se muestran fórmulas y tablas completas' : 'Modo simple: frases claras, fórmulas en «Ver cálculo»', 'info');
+});
 
 // ---------- Menú lateral (móvil) ----------
 function cerrarMenu() {
@@ -93,6 +103,14 @@ document.getElementById('btnSalir').addEventListener('click', async () => {
   try { await api('/auth/logout', { method: 'POST' }); } catch { /* igual se cierra en el cliente */ }
   mostrarLanding();
   toast('Sesión cerrada', 'info');
+});
+
+document.getElementById('btnAyuda').addEventListener('click', () => abrirPanelAyuda());
+document.getElementById('btnGuiame').addEventListener('click', () => iniciarGuia(vistaActual()));
+
+document.getElementById('btnTutorial').addEventListener('click', () => {
+  alternarMenuUsuario(false);
+  iniciarTour();
 });
 
 document.getElementById('btnCambiarClave').addEventListener('click', () => {
@@ -151,6 +169,8 @@ function mostrarLanding() {
 
 function mostrarLogin(mensaje) {
   usuarioActual = null;
+  cerrarTour();
+  cerrarPanelAyuda();
   cerrarModal();
   limpiarGraficos();
   $app.hidden = true;
@@ -170,7 +190,7 @@ function mostrarApp(usuario) {
   $app.hidden = false;
   document.getElementById('nombreUsuario').textContent = usuario.usuario;
   document.getElementById('avatarUsuario').textContent = (usuario.nombre || usuario.usuario).charAt(0).toUpperCase();
-  navegar();
+  navegar().then(() => { if (!tourVisto()) iniciarTour(); });
 }
 
 document.addEventListener('click', (evento) => {

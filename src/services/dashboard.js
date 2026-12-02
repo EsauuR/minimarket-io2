@@ -6,6 +6,7 @@ const { analizarProducto, eoqBasico } = require('./inventarios');
 const { llegadasPorHora } = require('./ventas');
 const { leerEntrada, optimizar, calcular } = require('./colas');
 const { obtenerConfig } = require('./caja');
+const { pendientesPorProducto } = require('./pedidos');
 
 const MESES = 12;
 
@@ -54,13 +55,21 @@ function comparacionInventario(productos) {
 }
 
 // ---------- Ventas: hoy y últimos 7 días ----------
+/**
+ * Por día: transacciones (ventas = clientes), unidades, importe cobrado (a precio de venta)
+ * y ganancia = importe − costo de lo vendido.
+ */
 function ventasRecientes() {
   const { hoy } = db.prepare("SELECT date('now', 'localtime') AS hoy").get();
   const filas = db.prepare(`
-    SELECT date(v.fecha_hora) AS dia, COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) AS transacciones, SUM(v.cantidad) AS unidades,
-           ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe
-    FROM ventas v JOIN productos p ON p.id = v.producto_id
-    WHERE date(v.fecha_hora) BETWEEN date(@hoy, '-6 days') AND @hoy
+    SELECT date(t.fecha_hora) AS dia, COUNT(DISTINCT t.id) AS transacciones, SUM(v.cantidad) AS unidades,
+           ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe,
+           ROUND(SUM(v.cantidad * (COALESCE(v.precio_unitario, p.precio_venta) -
+             COALESCE(v.costo_unitario, p.costo_unitario))), 2) AS ganancia
+    FROM tickets t
+    JOIN ventas v ON v.ticket_id = t.id
+    JOIN productos p ON p.id = v.producto_id
+    WHERE date(t.fecha_hora) BETWEEN date(@hoy, '-6 days') AND @hoy
     GROUP BY dia`).all({ hoy });
   const mapa = Object.fromEntries(filas.map((f) => [f.dia, f]));
 
@@ -71,13 +80,17 @@ function ventasRecientes() {
     const d = new Date(base);
     d.setUTCDate(base.getUTCDate() - k);
     const iso = d.toISOString().slice(0, 10);
-    dias.push(mapa[iso] || { dia: iso, transacciones: 0, unidades: 0, importe: 0 });
+    dias.push(mapa[iso] || { dia: iso, transacciones: 0, unidades: 0, importe: 0, ganancia: 0 });
   }
   const sumar = (arr, k) => arr.reduce((s, x) => s + x[k], 0);
   return {
     hoy: dias[6],
     dias,
-    semana: { transacciones: sumar(dias, 'transacciones'), unidades: sumar(dias, 'unidades'), importe: Math.round(sumar(dias, 'importe') * 100) / 100 },
+    semana: {
+      transacciones: sumar(dias, 'transacciones'), unidades: sumar(dias, 'unidades'),
+      importe: Math.round(sumar(dias, 'importe') * 100) / 100,
+      ganancia: Math.round(sumar(dias, 'ganancia') * 100) / 100,
+    },
   };
 }
 
@@ -85,10 +98,11 @@ function ventasRecientes() {
 function topProductos(limite = 5) {
   return db.prepare(`
     SELECT p.id, p.nombre, p.categoria, SUM(v.cantidad) AS unidades,
-           COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) AS transacciones,
+           COUNT(DISTINCT t.id) AS transacciones,
            ROUND(SUM(v.cantidad * COALESCE(v.precio_unitario, p.precio_venta)), 2) AS importe
-    FROM ventas v JOIN productos p ON p.id = v.producto_id
-    WHERE date(v.fecha_hora) >= date('now', 'localtime', '-30 days')
+    FROM ventas v JOIN tickets t ON t.id = v.ticket_id
+    JOIN productos p ON p.id = v.producto_id
+    WHERE date(t.fecha_hora) >= date('now', 'localtime', '-30 days')
     GROUP BY p.id ORDER BY unidades DESC, importe DESC LIMIT ?`).all(limite);
 }
 
@@ -134,16 +148,19 @@ function colasHoraPico() {
 
 function resumen() {
   const productos = db.prepare('SELECT * FROM productos ORDER BY nombre').all().map(analizarProducto);
+  const pendientes = pendientesPorProducto();
   const porReponer = productos
     .filter((p) => p.pedir_ya)
     .map((p) => ({
       id: p.id, nombre: p.nombre, categoria: p.categoria,
-      stock: p.stock_actual, R: p.eoq.R, Q: p.eoq.Q,
+      stock: p.stock_actual, R: p.eoq.R, Q: p.eoq.Q, L: p.tiempo_entrega_dias,
+      pedido_pendiente: pendientes[p.id] || null,
     }))
     .sort((a, b) => a.stock / (a.R || 1) - b.stock / (b.R || 1)); // los más críticos primero
 
   return {
     total_productos: productos.length,
+    pedidos_pendientes: Object.values(pendientes).reduce((s, x) => s + x.pedidos, 0),
     porReponer,
     inventario: comparacionInventario(productos),
     ventas: ventasRecientes(),

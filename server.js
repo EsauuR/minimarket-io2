@@ -13,6 +13,7 @@ const ventasRoutes = require('./src/routes/ventas');
 const cajaRoutes = require('./src/routes/caja');
 const colasRoutes = require('./src/routes/colas');
 const dashboardRoutes = require('./src/routes/dashboard');
+const pedidosRoutes = require('./src/routes/pedidos');
 
 // Inicializa la base de datos. Si no existe o está vacía (p. ej. en Render, donde el disco gratuito
 // se borra en cada reinicio) crea las tablas, carga los datos de ejemplo y el usuario admin.
@@ -56,6 +57,7 @@ app.use('/api/ventas', ventasRoutes);
 app.use('/api/config-caja', cajaRoutes);
 app.use('/api/colas', colasRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/pedidos', pedidosRoutes);
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
