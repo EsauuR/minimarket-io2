@@ -153,6 +153,13 @@ document.addEventListener('click', (e) => {
 });
 aplicarTemaGraficos();
 
+// ---------- Modo práctica (tutoriales de «aprender haciendo») ----------
+// Mientras está activo, cobrar una venta o registrar un pedido NO se guarda: se simula.
+const modoPractica = { activo: false, eventos: new Set() };
+
+/** Vista actual según la URL: 'dashboard', 'caja', 'colas'… */
+const vistaActual = () => location.hash.replace('#/', '').split(/[/?]/)[0] || 'dashboard';
+
 // ---------- Modo simple / académico ----------
 // El modo simple (predeterminado) usa lenguaje de negocio y pliega las fórmulas;
 // el modo académico muestra toda la notación de Investigación Operativa.

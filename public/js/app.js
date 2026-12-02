@@ -103,6 +103,9 @@ document.getElementById('btnSalir').addEventListener('click', async () => {
   toast('Sesión cerrada', 'info');
 });
 
+document.getElementById('btnAyuda').addEventListener('click', () => abrirPanelAyuda());
+document.getElementById('btnGuiame').addEventListener('click', () => iniciarGuia(vistaActual()));
+
 document.getElementById('btnTutorial').addEventListener('click', () => {
   alternarMenuUsuario(false);
   iniciarTour();
@@ -154,6 +157,7 @@ document.getElementById('btnCambiarClave').addEventListener('click', () => {
 function mostrarLogin(mensaje) {
   usuarioActual = null;
   cerrarTour();
+  cerrarPanelAyuda();
   cerrarModal();
   limpiarGraficos();
   $app.hidden = true;

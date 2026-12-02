@@ -169,6 +169,16 @@ Entradas: λ (puede venir de Caja), tiempo medio de atención (μ = 60/tiempo), 
 - **Optimización** para s = 1…6: Wq, L y costo total por hora CT = s·Cs + L·Cw. Resalta el número óptimo de cajas y escribe la recomendación en texto.
 - **Simulación animada**: clientes que llegan, hacen fila y se atienden. Controles de iniciar, pausar y velocidad, con los valores en vivo y los promedios observados frente a los teóricos.
 
+### Ayuda dentro de la aplicación
+Para que cualquier administrador aprenda a usar el sistema solo:
+
+- **Ayuda** (barra superior): panel lateral con buscador (sin importar tildes), preguntas frecuentes en lenguaje simple agrupadas por sección (con botones «Llévame», «Guíame» y «Practicar»), un glosario y el botón «Ver tutorial general».
+- **Guíame** (junto al título de cada pantalla): recorrido paso a paso de esa pantalla que resalta cada elemento real con un globo («Anterior», «Siguiente», «Salir» y «Paso 2 de 6»). Funciona en modo simple y académico y en celular; los pasos cuyo elemento no está visible se saltan.
+- **Aprender haciendo**: «Practicar: registrar una venta» y «Practicar: registrar un pedido». El recorrido espera a que hagas cada acción antes de seguir. Son prácticas: no se guarda ninguna venta ni pedido.
+- **Tour de bienvenida** la primera vez que alguien entra.
+
+Archivos: `public/js/tour.js` (motor de recorridos y tour de bienvenida), `public/js/guias.js` (recorridos de cada pantalla y prácticas) y `public/js/ayuda.js` (panel de Ayuda).
+
 ### Acerca del proyecto
 Objetivos, conexión entre módulos, notación, todas las fórmulas con KaTeX e integrantes del grupo.
 Los datos del grupo (universidad, docente, integrantes) se editan en **[public/js/proyecto.js](public/js/proyecto.js)**.
@@ -201,7 +211,9 @@ minimarket-io2/
 │       ├── utils.js           # API, tema, íconos, gráficos, KaTeX, toasts, modales
 │       ├── app.js             # Sesión y enrutador
 │       ├── proyecto.js        # Datos del grupo (editar)
-│       ├── tour.js            # Tutorial de bienvenida
+│       ├── tour.js            # Motor de recorridos guiados y tour de bienvenida
+│       ├── guias.js           # «Guíame» de cada pantalla y prácticas
+│       ├── ayuda.js           # Panel de Ayuda (preguntas frecuentes y glosario)
 │       └── vistas/            # dashboard, inventarios, caja, pedidos, colas, acerca
 ├── test/                      # Pruebas automáticas (npm test)
 └── data/minimarket.db         # Se crea al iniciar (no se sube al repositorio)

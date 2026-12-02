@@ -363,7 +363,7 @@ async function calcularColasSimple() {
 
     <div class="conclusion conclusion-grande">${ico('lightbulb')} ${fraseCajasSimple(e, a, o)}</div>
 
-    <div class="card seccion">
+    <div class="card seccion" id="cardComparar">
       <div class="card-header">
         <div>
           <h2>Comparar según cajas abiertas</h2>
@@ -714,7 +714,7 @@ function tarjetaOptimizacion(e, o) {
   }
 
   return `
-    <div class="card seccion">
+    <div class="card seccion" id="cardComparar">
       <h2>Optimización del número de cajas</h2>
       <p class="sub">Mismo λ = ${fmt(e.lambda, 3)} clientes/h, μ = ${fmt(e.mu, 2)} clientes/h${conK ? ` y K = ${e.K}` : ''}; se varía s de 1 a ${o.s_max}.</p>
       <div class="tabla-wrap">

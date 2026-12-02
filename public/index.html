@@ -112,18 +112,26 @@
       <header class="topbar">
         <button class="btn-icono menu-btn" id="menuBtn" aria-label="Abrir menú"><i data-lucide="menu"></i></button>
         <div class="topbar-titulo">
-          <h1 id="tituloPagina">Dashboard</h1>
+          <div class="topbar-titulo-fila">
+            <h1 id="tituloPagina">Dashboard</h1>
+            <button type="button" class="btn btn-chico btn-guia" id="btnGuiame" title="Recorrido paso a paso de esta pantalla" aria-label="Guíame: recorrido de esta pantalla">
+              <i data-lucide="compass"></i><span>Guíame</span>
+            </button>
+          </div>
           <span class="topbar-fecha" id="fechaHoy"></span>
         </div>
         <div class="modo-switch" id="modoSwitch" role="group" aria-label="Nivel de detalle">
-          <button type="button" data-modo-set="simple" aria-pressed="true" title="Frases claras, sin fórmulas">
-            <i data-lucide="smile"></i><span><span class="modo-pre">Modo </span>simple</span>
+          <button type="button" data-modo-set="simple" aria-pressed="true" title="Modo simple: frases claras, sin fórmulas" aria-label="Modo simple">
+            <i data-lucide="smile"></i><span class="modo-texto"><span class="modo-pre">Modo </span>simple</span>
           </button>
-          <button type="button" data-modo-set="academico" aria-pressed="false" title="Fórmulas, símbolos y tablas completas">
-            <i data-lucide="graduation-cap"></i><span><span class="modo-pre">Modo </span>académico</span>
+          <button type="button" data-modo-set="academico" aria-pressed="false" title="Modo académico: fórmulas, símbolos y tablas completas" aria-label="Modo académico">
+            <i data-lucide="graduation-cap"></i><span class="modo-texto"><span class="modo-pre">Modo </span>académico</span>
           </button>
         </div>
-        <button class="btn-icono" data-tema-toggle aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">
+        <button type="button" class="btn btn-chico btn-ayuda" id="btnAyuda" aria-haspopup="dialog" title="Preguntas frecuentes, glosario y tutoriales" aria-label="Ayuda">
+          <i data-lucide="circle-help"></i><span>Ayuda</span>
+        </button>
+        <button class="btn-icono tema-barra" data-tema-toggle aria-label="Cambiar entre modo claro y oscuro" title="Cambiar tema">
           <i data-lucide="moon" class="solo-claro"></i><i data-lucide="sun" class="solo-oscuro"></i>
         </button>
         <div class="menu-usuario">
@@ -134,6 +142,8 @@
           </button>
           <div class="desplegable" id="menuUsuario" role="menu" hidden>
             <button role="menuitem" id="btnTutorial"><i data-lucide="compass"></i> Ver tutorial</button>
+            <button role="menuitem" class="tema-menu" data-tema-toggle><i data-lucide="moon" class="solo-claro"></i><i data-lucide="sun" class="solo-oscuro"></i>
+              <span class="solo-claro">Modo oscuro</span><span class="solo-oscuro">Modo claro</span></button>
             <button role="menuitem" id="btnCambiarClave"><i data-lucide="key-round"></i> Cambiar contraseña</button>
             <button role="menuitem" id="btnSalir" class="peligro"><i data-lucide="log-out"></i> Cerrar sesión</button>
           </div>
@@ -157,6 +167,8 @@
   <script src="js/vistas/pedidos.js"></script>
   <script src="js/vistas/acerca.js"></script>
   <script src="js/tour.js"></script>
+  <script src="js/guias.js"></script>
+  <script src="js/ayuda.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

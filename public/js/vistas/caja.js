@@ -260,6 +260,7 @@ async function cobrar() {
   const btn = document.getElementById('btnCobrar');
   const items = [...caja.carrito].map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
   if (!items.length) return toast('Agrega al menos un producto a la venta', 'error');
+  if (modoPractica.activo) return cobrarPractica();
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Registrando…';
   try {
@@ -283,6 +284,32 @@ async function cobrar() {
       btn.disabled = false;
     }
   }
+}
+
+/** Venta de práctica: arma el comprobante en el navegador, sin guardar nada ni tocar el stock. */
+function cobrarPractica() {
+  const ahora = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const items = [...caja.carrito].map(([id, cantidad]) => {
+    const p = caja.productos.find((x) => x.id === id);
+    return {
+      producto: p.nombre, cantidad, precio_unitario: p.precio_venta,
+      subtotal: Math.round(cantidad * p.precio_venta * 100) / 100,
+      ganancia: Math.round(cantidad * (p.precio_venta - p.costo_unitario) * 100) / 100,
+    };
+  });
+  caja.carrito.clear();
+  renderCarrito();
+  renderListaPos();
+  modoPractica.eventos.add('venta');
+  mostrarComprobante({
+    id: 'PRÁCTICA', practica: true,
+    fecha_hora: `${ahora.getFullYear()}-${p2(ahora.getMonth() + 1)}-${p2(ahora.getDate())} ${p2(ahora.getHours())}:${p2(ahora.getMinutes())}:00`,
+    items,
+    unidades: items.reduce((s, i) => s + i.cantidad, 0),
+    total: Math.round(items.reduce((s, i) => s + i.subtotal, 0) * 100) / 100,
+    ganancia: Math.round(items.reduce((s, i) => s + i.ganancia, 0) * 100) / 100,
+  });
 }
 
 /** Avisa qué productos llegaron a su punto de pedido con esta venta. */
@@ -311,6 +338,7 @@ function mostrarComprobante(v) {
     <div class="modal-header"><h3>${ico('receipt')} Venta registrada</h3>
       <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar">${ico('x')}</button></div>
     <div class="modal-body">
+      ${v.practica ? aviso('<strong>Práctica:</strong> esta venta no se guardó y el stock no cambió.', 'info') : ''}
       <div class="comprobante" id="comprobante">
         <div class="comprobante-cabecera">
           <strong>Minimarket</strong>

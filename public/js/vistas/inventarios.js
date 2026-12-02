@@ -336,6 +336,12 @@ async function registrarPedido(p, alTerminar) {
     else if (d.fecha_estimada < hoy) { mostrarErrorCampo(form, 'fecha_estimada', 'La fecha de llegada no puede ser anterior a hoy.'); ok = false; }
     if (!ok) return;
 
+    if (modoPractica.activo) {
+      modoPractica.eventos.add('pedido');
+      cerrarModal();
+      toast(`Práctica: el pedido de ${fmtNum(cantidad)} × ${p.nombre} no se guardó`, 'info');
+      return;
+    }
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true;
     try {

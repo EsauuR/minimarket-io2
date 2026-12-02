@@ -82,7 +82,7 @@ vistas.dashboard = async function () {
       </div>
 
       <!-- Colas en hora pico -->
-      <div class="card">
+      <div class="card" id="cardColas">
         <div class="card-header">
           <div>
             <h2>Atención en caja en la hora pico</h2>
@@ -110,7 +110,7 @@ vistas.dashboard = async function () {
     </div>
 
     <!-- Inventario EOQ vs actual -->
-    <div class="card">
+    <div class="card" id="cardAhorro">
       <div class="card-header">
         <div>
           <h2>Costo anual del inventario: política EOQ vs. política actual</h2>
@@ -223,7 +223,7 @@ function dashboardSimple(r) {
         </ul>` : estadoVacio({ icono: 'check-circle-2', ok: true, titulo: 'Todo en orden', texto: 'Ningún producto necesita pedido por ahora.' })}
       </div>
 
-      <div class="card">
+      <div class="card" id="cardColas">
         <div class="card-header">
           <div>
             <h2>Atención en caja</h2>
@@ -251,7 +251,7 @@ function dashboardSimple(r) {
       ${cardTop5(top)}
     </div>
 
-    <div class="card">
+    <div class="card" id="cardAhorro">
       <div class="card-header">
         <div>
           <h2>¿Cuánto ahorras pidiendo la cantidad ideal?</h2>
@@ -311,7 +311,7 @@ function fraseColasSimple(cq) {
 function cardVentasSemana() {
   return `
       <!-- Ventas 7 días -->
-      <div class="card">
+      <div class="card" id="cardVentasSemana">
         <h2>Ventas de los últimos 7 días</h2>
         <p class="sub">Clientes atendidos, total vendido y ganancia por día, incluido hoy.</p>
         <div class="chart-box"><canvas id="gSemana"></canvas></div>
@@ -321,7 +321,7 @@ function cardVentasSemana() {
 function cardTop5(top) {
   return `
       <!-- Top 5 -->
-      <div class="card">
+      <div class="card" id="cardTop5">
         <h2>Top 5 productos más vendidos</h2>
         <p class="sub">Unidades vendidas en los últimos 30 días.</p>
         ${top.length ? `
