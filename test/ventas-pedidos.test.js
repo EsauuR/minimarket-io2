@@ -17,6 +17,7 @@ const { sembrarDatos, PRODUCTOS } = require('../src/db/seed');
 const ventas = require('../src/services/ventas');
 const pedidos = require('../src/services/pedidos');
 const productos = require('../src/services/productos');
+const lotes = require('../src/services/lotes');
 
 const stock = (id) => db.prepare('SELECT stock_actual FROM productos WHERE id = ?').get(id).stock_actual;
 const prod = (nombre) => db.prepare('SELECT * FROM productos WHERE nombre = ?').get(nombre);
@@ -24,6 +25,15 @@ const camposConError = (fn) => {
   try { fn(); } catch (e) { return Object.keys(e.errores || {}); }
   assert.fail('se esperaba un error de validación');
 };
+const fechaRelativa = (dias) => {
+  const fecha = new Date();
+  fecha.setDate(fecha.getDate() + dias);
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+};
+const crearProductoPrueba = (nombre, stock_actual = 0) => productos.crear({
+  nombre, categoria: 'Pruebas', stock_actual, costo_unitario: 10, precio_venta: 12,
+  costo_pedido: 20, porcentaje_mantener: 20, tiempo_entrega_dias: 2, demanda_anual: 100,
+});
 
 before(() => {
   crearTablas();
@@ -77,6 +87,7 @@ describe('Venta con carrito', () => {
     assert.equal(r.venta.items.length, 2);
     assert.equal(stock(arroz.id), arroz.stock_actual - 2);
     assert.equal(stock(coca.id), coca.stock_actual - 1);
+    assert.equal(r.productos.find((p) => p.id === arroz.id).stock_vendible, stock(arroz.id));
     assert.equal(r.venta.total, 2 * arroz.precio_venta + coca.precio_venta);
     assert.equal(r.venta.ganancia, 2 * (arroz.precio_venta - arroz.costo_unitario) + (coca.precio_venta - coca.costo_unitario));
   });
@@ -127,12 +138,21 @@ describe('Pedidos', () => {
   test('al recibirlo se suma la cantidad al stock, una sola vez', () => {
     const leche = prod('Leche PIL Entera 1 L');
     const o = pedidos.crear({ producto_id: leche.id, cantidad: 460 });
-    const r = pedidos.recibir(o.id);
+    const vencimiento = fechaRelativa(90);
+    const r = pedidos.recibir(o.id, { fecha_caducidad: vencimiento });
     assert.equal(r.estado, 'recibido');
     assert.ok(r.fecha_recibido);
     assert.equal(stock(leche.id), leche.stock_actual + 460);
+    assert.equal(lotes.listar(leche.id).lotes.find((l) => l.fecha_caducidad === vencimiento).cantidad_actual, 460);
     assert.throws(() => pedidos.recibir(o.id), /ya estaba marcado como recibido/);
     assert.equal(stock(leche.id), leche.stock_actual + 460, 'no se suma dos veces');
+  });
+  test('no recibe un pedido si el lote llega vencido y conserva el pedido pendiente', () => {
+    const harina = prod('Harina Famosa 1 kg');
+    const o = pedidos.crear({ producto_id: harina.id, cantidad: 12 });
+    assert.deepEqual(camposConError(() => pedidos.recibir(o.id, { fecha_caducidad: fechaRelativa(-1) })), ['fecha_caducidad']);
+    assert.equal(pedidos.obtener(o.id).estado, 'pendiente');
+    assert.equal(stock(harina.id), harina.stock_actual);
   });
   test('pendientes por producto', () => {
     const cafe = prod('Café Copacabana 250 g');
@@ -156,6 +176,62 @@ describe('Pedidos', () => {
   });
 });
 
+describe('Lotes y caducidad', () => {
+  test('migra stock anterior como lote sin fecha y permite dividirlo sin duplicar unidades', () => {
+    const p = crearProductoPrueba('Galletas loteable', 10);
+    const creado = lotes.listar(p.id);
+    assert.equal(creado.resumen.stock_sin_fecha, 10);
+    lotes.registrar(p.id, { cantidad: 6, fecha_caducidad: fechaRelativa(45), modo: 'existente' });
+    const actualizado = lotes.listar(p.id);
+    assert.equal(stock(p.id), 10);
+    assert.equal(actualizado.resumen.stock_sin_fecha, 4);
+    assert.equal(actualizado.lotes.find((l) => l.fecha_caducidad === fechaRelativa(45)).cantidad_actual, 6);
+  });
+
+  test('al vender consume primero el lote con vencimiento más próximo y guarda la trazabilidad', () => {
+    const p = crearProductoPrueba('Yogur FEFO');
+    lotes.registrar(p.id, { cantidad: 3, fecha_caducidad: fechaRelativa(25) });
+    lotes.registrar(p.id, { cantidad: 2, fecha_caducidad: fechaRelativa(10) });
+    const antes = lotes.listar(p.id).lotes;
+    const venceAntes = antes.find((l) => l.fecha_caducidad === fechaRelativa(10));
+    const venceDespues = antes.find((l) => l.fecha_caducidad === fechaRelativa(25));
+
+    const r = ventas.registrar({ items: [{ producto_id: p.id, cantidad: 3 }] });
+    assert.equal(stock(p.id), 2);
+    assert.deepEqual(
+      db.prepare('SELECT lote_id, cantidad FROM venta_lotes WHERE venta_id = ? ORDER BY lote_id').all(r.ticket.lineas[0].id),
+      [
+        { lote_id: venceDespues.id, cantidad: 1 },
+        { lote_id: venceAntes.id, cantidad: 2 },
+      ].sort((a, b) => a.lote_id - b.lote_id),
+    );
+  });
+
+  test('bloquea venta de unidades vencidas sin guardar el ticket y permite retirarlas como merma', () => {
+    const p = crearProductoPrueba('Producto vencido', 4);
+    const vencido = fechaRelativa(-1);
+    lotes.registrar(p.id, { cantidad: 4, fecha_caducidad: vencido, modo: 'existente' });
+    const antes = db.prepare('SELECT COUNT(*) AS n FROM tickets').get().n;
+    assert.throws(() => ventas.registrar({ items: [{ producto_id: p.id, cantidad: 1 }] }), /Stock insuficiente para Producto vencido/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tickets').get().n, antes);
+    assert.equal(stock(p.id), 4, 'el stock no se altera al intentar vender vencidos');
+
+    const lote = lotes.listar(p.id).lotes.find((l) => l.fecha_caducidad === vencido);
+    lotes.retirarMerma(p.id, lote.id, { cantidad: 4 });
+    assert.equal(stock(p.id), 0);
+    assert.equal(db.prepare('SELECT cantidad FROM mermas WHERE lote_id = ?').get(lote.id).cantidad, 4);
+  });
+
+  test('avisa dentro de 15 días y no acepta vencimiento pasado para lote nuevo', () => {
+    const p = crearProductoPrueba('Leche próxima');
+    lotes.registrar(p.id, { cantidad: 2, fecha_caducidad: fechaRelativa(10) });
+    assert.equal(lotes.resumen(p.id).stock_por_vencer, 2);
+    assert.deepEqual(camposConError(() => lotes.registrar(p.id, {
+      cantidad: 1, fecha_caducidad: fechaRelativa(-1), modo: 'nuevo',
+    })), ['fecha_caducidad']);
+  });
+});
+
 describe('Productos', () => {
   const base = {
     nombre: 'Producto de prueba', categoria: 'Pruebas', stock_actual: 10, costo_unitario: 10,
@@ -169,6 +245,12 @@ describe('Productos', () => {
     assert.deepEqual(camposConError(() => productos.crear({ ...base, nombre: 'X2', precio_venta: '' })), ['precio_venta']);
     assert.deepEqual(camposConError(() => productos.crear({ ...base, nombre: 'X3', precio_venta: 8 })), ['precio_venta']);
     assert.deepEqual(camposConError(() => productos.crear({ ...base, nombre: 'X4', costo_pedido: -3 })), ['costo_pedido']);
+  });
+  test('el stock no puede modificarse desde edición de datos y se conserva la suma de lotes', () => {
+    const p = productos.crear({ ...base, nombre: 'Stock por lote' });
+    assert.deepEqual(camposConError(() => productos.actualizar(p.id, { ...base, nombre: 'Stock por lote', stock_actual: 12 })), ['stock_actual']);
+    assert.equal(stock(p.id), base.stock_actual);
+    assert.equal(lotes.listar(p.id).resumen.stock_sin_fecha, base.stock_actual);
   });
   test('al eliminar un producto se borran las ventas que quedan vacías', () => {
     const p = productos.crear({ ...base, nombre: 'Para borrar' });

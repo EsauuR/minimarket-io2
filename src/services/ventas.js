@@ -8,6 +8,8 @@ const { db } = require('../db/database');
 const { ErrorValidacion, ErrorNoEncontrado } = require('../errores');
 const { formatearFechaLocal, esFechaISO, contarDiaSemana } = require('../fechas');
 const { eoqBasico, analizarProducto, DIAS_ANIO } = require('./inventarios');
+const lotes = require('./lotes');
+const productosService = require('./productos');
 
 const MAX_HISTORIAL = 500;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -21,33 +23,38 @@ const registrarTx = db.transaction((lineas) => {
   });
 
   productos.forEach(({ cantidad, producto }, indice) => {
-    if (producto.stock_actual < cantidad) {
+    const disponibles = lotes.stockVendible(producto.id);
+    if (disponibles < cantidad) {
+      const vencidas = lotes.resumen(producto.id).stock_vencido;
+      const detalleVencidas = vencidas ? `; ${vencidas} unidad(es) vencida(s) no se pueden vender` : '';
       throw new ErrorValidacion(
-        { [`lineas.${indice}.cantidad`]: `Stock insuficiente para ${producto.nombre}: disponibles ${producto.stock_actual}, solicitadas ${cantidad}.` },
-        `Stock insuficiente para ${producto.nombre}: disponibles ${producto.stock_actual}, solicitadas ${cantidad}.`,
+        { [`lineas.${indice}.cantidad`]: `Stock insuficiente para ${producto.nombre}: solo ${disponibles} unidad(es) son vendibles, se solicitaron ${cantidad}${detalleVencidas}.` },
+        `Stock insuficiente para ${producto.nombre}.`,
       );
     }
   });
 
   const fecha_hora = formatearFechaLocal();
   const ticket_id = Number(db.prepare('INSERT INTO tickets (fecha_hora) VALUES (?)').run(fecha_hora).lastInsertRowid);
-  const descontar = db.prepare(
-    'UPDATE productos SET stock_actual = stock_actual - ? WHERE id = ? AND stock_actual >= ?');
   const insertarLinea = db.prepare(`
     INSERT INTO ventas (ticket_id, producto_id, cantidad, precio_unitario, costo_unitario, fecha_hora)
     VALUES (@ticket_id, @producto_id, @cantidad, @precio_unitario, @costo_unitario, @fecha_hora)`);
 
   const lineasTicket = productos.map(({ producto, producto_id, cantidad }, indice) => {
-    const actualizado = descontar.run(cantidad, producto_id, cantidad);
-    if (actualizado.changes === 0) {
-      throw new ErrorValidacion(
-        { [`lineas.${indice}.cantidad`]: `El stock de ${producto.nombre} cambió; vuelve a revisar la cantidad.` },
-        `El stock de ${producto.nombre} cambió; vuelve a revisar la cantidad.`,
-      );
-    }
     const precio_unitario = producto.precio_venta;
     const costo_unitario = producto.costo_unitario;
     const info = insertarLinea.run({ ticket_id, producto_id, cantidad, precio_unitario, costo_unitario, fecha_hora });
+    try {
+      lotes.descontarDeLotes(producto_id, cantidad, Number(info.lastInsertRowid));
+    } catch (error) {
+      if (error instanceof ErrorValidacion) {
+        throw new ErrorValidacion(
+          { [`lineas.${indice}.cantidad`]: error.errores?.cantidad || error.message },
+          error.message,
+        );
+      }
+      throw error;
+    }
     return {
       id: Number(info.lastInsertRowid),
       producto_id,
@@ -61,7 +68,7 @@ const registrarTx = db.transaction((lineas) => {
   });
 
   const productosActualizados = lineasTicket.map((linea) =>
-    analizarProducto(db.prepare('SELECT * FROM productos WHERE id = ?').get(linea.producto_id)));
+    analizarProducto(productosService.obtenerOFallar(linea.producto_id)));
   const ticket = {
     id: ticket_id,
     fecha_hora,

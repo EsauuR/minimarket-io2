@@ -19,45 +19,62 @@ vistas.decisiones = async function () {
       <div class="card-header">
         <div>
           <h2>Matriz de decisiones de compra</h2>
-          <p class="sub">Compara tres cantidades de pedido ante tres posibles niveles de demanda.</p>
+          <p class="sub"><strong>¿Para qué sirve?</strong> Te ayuda a elegir cuánto pedir de un producto según distintos escenarios de demanda, viendo qué conviene más según tu criterio.</p>
         </div>
       </div>
-      <p>La matriz cruza las alternativas de pedido (filas) con los posibles niveles de demanda (columnas). Puedes editar las cantidades sugeridas antes de calcular los resultados.</p>
-      <p class="formula-nota">El resultado de caja es el ingreso de las ventas menos el costo de las unidades del nuevo pedido. El stock que ya tenías no se vuelve a cobrar: sus unidades vendidas generan ingresos. Las unidades sobrantes se muestran como inventario que sigue disponible, no como pérdida. No se incluyen gastos de operación, impuestos ni costo de almacenamiento.</p>
+
+      <p class="decision-resumen-corto">Elige un producto, revisa o edita las demandas y pedidos (filas vs. columnas) y pulsa <strong>Calcular</strong> para ver el resultado de caja y la opción recomendada.</p>
+
+      <details class="decision-nota-desplegable">
+        <summary>Reglas de cálculo y qué no incluye</summary>
+        <p class="formula-nota">El resultado de caja es el ingreso de las ventas menos el costo de las unidades del nuevo pedido. El stock que ya tenías no se vuelve a cobrar: sus unidades vendidas generan ingresos. Las unidades sobrantes se muestran como inventario que sigue disponible, no como pérdida. No se incluyen gastos de operación, impuestos ni costo de almacenamiento.</p>
+      </details>
+
       <form id="formDecisiones" novalidate>
-        <div class="form-grid form-grid-4">
-          <label class="campo">
-            <span>Producto</span>
-            <select class="select select-ancho" name="producto_id">
-              ${decisiones.productos.map((producto) => `<option value="${producto.id}">${esc(producto.nombre)}</option>`).join('')}
-            </select>
-            <small class="ayuda decision-precio-producto" id="detallePrecioDecision" aria-live="polite"></small>
-            <small class="error" data-error="producto_id"></small>
-          </label>
-          <label class="campo">
-            <span>Período de análisis</span>
-            <div class="input-unidad"><input name="horizonte_dias" type="number" min="1" max="365" step="1" value="30" required /><em>días</em></div>
-            <small class="ayuda" id="ayudaDemanda">Las sugerencias se calculan con las ventas registradas en el período anterior.</small>
-            <small class="error" data-error="horizonte_dias"></small>
-          </label>
-          <label class="campo">
-            <span>Criterio de decisión</span>
-            <select class="select select-ancho" name="criterio">
-              <option value="equilibrada">Equilibrado (Laplace)</option>
-              <option value="optimista">Optimista (Maximax)</option>
-              <option value="prudente">Prudente (Wald / Maximin)</option>
-              <option value="hurwicz">Hurwicz (optimismo ponderado)</option>
-              <option value="savage">Savage (minimax arrepentimiento)</option>
-              <option value="vme">VME (valor monetario esperado)</option>
-            </select>
-            <small class="ayuda" id="ayudaCriterio"></small>
-          </label>
+        <div class="decision-controles">
+          <div class="form-grid form-grid-4">
+            <label class="campo">
+              <span>Producto</span>
+              <select class="select select-ancho" name="producto_id">
+                ${decisiones.productos.map((producto) => `<option value="${producto.id}">${esc(producto.nombre)}</option>`).join('')}
+              </select>
+              <small class="ayuda decision-precio-producto" id="detallePrecioDecision" aria-live="polite"></small>
+              <small class="error" data-error="producto_id"></small>
+            </label>
+            <label class="campo">
+              <span>Período de análisis</span>
+              <div class="input-unidad">
+                <input name="horizonte_dias" type="number" min="1" max="365" step="1" value="30" required />
+                <em>días</em>
+              </div>
+              <small class="ayuda" id="ayudaDemanda">Las sugerencias se calculan con las ventas registradas en el período anterior.</small>
+              <small class="error" data-error="horizonte_dias"></small>
+            </label>
+            <label class="campo">
+              <span>Criterio de decisión</span>
+              <select class="select select-ancho" name="criterio">
+                <option value="equilibrada">Equilibrado (Laplace)</option>
+                <option value="optimista">Optimista (Maximax)</option>
+                <option value="prudente">Prudente (Wald / Maximin)</option>
+                <option value="hurwicz">Hurwicz (optimismo ponderado)</option>
+                <option value="savage">Savage (minimax arrepentimiento)</option>
+                <option value="vme">VME (valor monetario esperado)</option>
+              </select>
+              <small class="ayuda" id="ayudaCriterio"></small>
+            </label>
+          </div>
         </div>
-        <p class="formula-nota">Las cantidades se sugieren automáticamente con las ventas recientes del producto; si no hay ventas, se usa su demanda anual guardada. Demanda baja/normal/alta = 80%/100%/120% de esa referencia; pedidos pequeño/medio/grande = 50%/100%/150%. No necesitas llenarlas desde cero: puedes ajustarlas si conoces una promoción, temporada u otra circunstancia.</p>
+
+        <details class="decision-nota-desplegable">
+          <summary>¿Cómo se sugieren las cantidades?</summary>
+          <p class="formula-nota">Las cantidades se sugieren automáticamente con las ventas recientes del producto; si no hay ventas, se usa su demanda anual guardada. Demanda baja/normal/alta = 80%/100%/120% de esa referencia; pedidos pequeño/medio/grande = 50%/100%/150%. No necesitas llenarlas desde cero: puedes ajustarlas si conoces una promoción, temporada u otra circunstancia.</p>
+        </details>
+
         <div class="acciones-fila">
           <button type="button" class="btn" id="btnSugerencias">${ico('refresh-cw')} Restablecer cantidades</button>
           <button type="submit" class="btn btn-primario" id="btnCalcularDecisiones">${ico('calculator')} Calcular matriz y árbol</button>
         </div>
+
         <section class="decision-probabilidades" id="probabilidadesVme" hidden>
           <h3>Probabilidades para el VME</h3>
           <p>Indica qué tan probable consideras cada nivel de demanda. Deben sumar 100%; al inicio se reparten por igual.</p>
@@ -75,6 +92,7 @@ vistas.decisiones = async function () {
           <p class="ayuda" id="sumaProbabilidades"></p>
           <small class="error" data-error="probabilidades"></small>
         </section>
+
         <section class="decision-probabilidades" id="coeficienteHurwicz" hidden>
           <h3>Coeficiente de optimismo de Hurwicz</h3>
           <p>α = 0 da todo el peso al peor resultado; α = 1, al mejor. El valor inicial 0.5 pondera ambos por igual.</p>
@@ -89,7 +107,9 @@ vistas.decisiones = async function () {
             </label>
           </div>
         </section>
+
         <div id="conclusionDecisiones"></div>
+
         <div class="tabla-wrap">
           <table class="tabla-decisiones">
             <thead>
@@ -117,7 +137,7 @@ vistas.decisiones = async function () {
                 <tr id="pedido_fila_${indice}">
                   <th scope="row">
                     <label class="campo">
-                      <span>Pedido ${tamano.toLowerCase()}</span>
+                      <span class="decision-fila-titulo">Pedido ${tamano.toLowerCase()} <span class="decision-badge-rec" id="badge_rec_${indice}" hidden>Recomendado</span></span>
                       <div class="input-unidad">
                         <input class="input-tabla" name="pedido_${indice}" type="number" min="0" max="10000000" step="1" value="0" required />
                         <em>unidades</em>
@@ -125,12 +145,18 @@ vistas.decisiones = async function () {
                       <small class="error" data-error="pedido_${indice}"></small>
                     </label>
                   </th>
-                  ${[0, 1, 2].map((escenario) => `<td id="pago_${indice}_${escenario}" class="num decision-pago">Calcula para ver el resultado</td>`).join('')}
-                  <td id="vme_${indice}" class="num decision-vme-col" hidden>Calcula para ver el VME</td>
+                  ${[0, 1, 2].map((escenario) => `
+                    <td id="pago_${indice}_${escenario}" class="num decision-pago">
+                      <span class="decision-vacio">Llene aquí y pulse Calcular</span>
+                    </td>`).join('')}
+                  <td id="vme_${indice}" class="num decision-vme-col" hidden>
+                    <span class="decision-vacio">—</span>
+                  </td>
                 </tr>`).join('')}
             </tbody>
           </table>
         </div>
+
         <p class="sub">Cada celda mostrará el resultado de caja para ese pedido si ocurre la demanda indicada en la columna. En pantallas pequeñas puedes deslizar la tabla horizontalmente.</p>
         <p class="error error-general" id="errorDecisiones"></p>
       </form>
@@ -143,14 +169,17 @@ vistas.decisiones = async function () {
   const selectCriterio = form.elements.criterio;
   const panelProbabilidades = document.getElementById('probabilidadesVme');
   const panelHurwicz = document.getElementById('coeficienteHurwicz');
+
   const actualizarDetalleProducto = () => {
     const producto = decisiones.productos.find((p) => p.id === Number(selectProducto.value));
     document.getElementById('detallePrecioDecision').innerHTML = producto
       ? `Precio de venta: <strong>${fmtBs(producto.precio_venta)}</strong> · Costo unitario: <strong>${fmtBs(producto.costo_unitario)}</strong>`
       : '';
   };
+
   let ultimoResultado = null;
   let solicitudSugerencias = 0;
+
   const criterios = {
     optimista: ['Optimista (Maximax)', 'De cada pedido toma su mejor resultado posible y elige el mayor.'],
     prudente: ['Prudente (Wald / Maximin)', 'De cada pedido toma su peor resultado y elige el menos desfavorable.'],
@@ -159,9 +188,11 @@ vistas.decisiones = async function () {
     savage: ['Savage (minimax arrepentimiento)', 'Compara cuánto dejarías de ganar frente al mejor pedido para cada demanda y minimiza el peor arrepentimiento.'],
     vme: ['VME (valor monetario esperado)', 'Multiplica el resultado de cada escenario por su probabilidad y elige el mayor promedio ponderado.'],
   };
+
   const actualizarAyudaCriterio = () => {
     document.getElementById('ayudaCriterio').textContent = criterios[selectCriterio.value][1];
   };
+
   const actualizarPanelVme = () => {
     const esVme = selectCriterio.value === 'vme';
     panelProbabilidades.hidden = !esVme;
@@ -172,9 +203,11 @@ vistas.decisiones = async function () {
       `${ico('calculator')} ${esVme ? 'Calcular matriz y árbol' : 'Calcular matriz'}`;
     if (!panelProbabilidades.hidden) actualizarSumaProbabilidades();
   };
+
   const actualizarPanelHurwicz = () => {
     panelHurwicz.hidden = selectCriterio.value !== 'hurwicz';
   };
+
   const actualizarSumaProbabilidades = () => {
     const valores = [0, 1, 2].map((indice) => Number(form.elements[`probabilidad_${indice}`].value));
     const suma = valores.reduce((total, valor) => total + valor, 0);
@@ -185,6 +218,7 @@ vistas.decisiones = async function () {
       ? 'Las probabilidades suman 100%.'
       : `Las probabilidades deben sumar 100% (suma actual: ${fmtNum(suma)}%).`;
   };
+
   actualizarAyudaCriterio();
   actualizarPanelVme();
   actualizarPanelHurwicz();
@@ -212,17 +246,20 @@ vistas.decisiones = async function () {
         throw new Error('El historial devolvió una cantidad de ventas inválida.');
       }
       const hayVentas = unidadesVendidas > 0;
-      const demandaBase = hayVentas
-        ? unidadesVendidas * dias / demandaHistorica.dias
-        : producto.demanda_anual * dias / 365;
+      const demandaBase = Math.round(hayVentas
+        ? (unidadesVendidas * dias) / demandaHistorica.dias
+        : (producto.demanda_anual * dias) / 365);
+
       const demandasSugeridas = [0.8, 1, 1.2].map((factor) => Math.max(0, Math.round(demandaBase * factor)));
       const pedidosSugeridos = [0.5, 1, 1.5].map((factor) => Math.max(0, Math.round(demandaBase * factor)));
+
       demandasSugeridas.forEach((demanda, indice) => {
         form.elements[`demanda_${indice}`].value = demanda;
       });
       pedidosSugeridos.forEach((cantidad, indice) => {
         form.elements[`pedido_${indice}`].value = cantidad;
       });
+
       document.getElementById('ayudaDemanda').textContent = hayVentas
         ? `Referencia: ${fmtNum(unidadesVendidas)} unidades vendidas en los ${demandaHistorica.dias} días completos anteriores.`
         : `Sin ventas registradas en los ${demandaHistorica.dias} días completos anteriores; se usa la demanda anual guardada como referencia.`;
@@ -232,6 +269,7 @@ vistas.decisiones = async function () {
     } catch (error) {
       if (solicitud === solicitudSugerencias) {
         document.getElementById('errorDecisiones').textContent = `No se pudieron cargar las ventas anteriores: ${error.message}`;
+        botonCalcular.disabled = false;
       }
       return false;
     }
@@ -251,6 +289,7 @@ vistas.decisiones = async function () {
     limpiarErroresForm(form);
   });
   document.getElementById('btnSugerencias').addEventListener('click', restablecer);
+
   form.addEventListener('input', (evento) => {
     const nombre = evento.target.name || '';
     if (nombre === 'coeficiente_optimismo') {
@@ -265,6 +304,7 @@ vistas.decisiones = async function () {
       limpiarResultadosDecisiones();
     }
   });
+
   form.addEventListener('submit', async (evento) => {
     evento.preventDefault();
     limpiarErroresForm(form);
@@ -309,7 +349,7 @@ vistas.decisiones = async function () {
     }
   });
 
-  if (await restablecer()) form.requestSubmit();
+  await restablecer();
 };
 
 function limpiarResultadosDecisiones() {
@@ -317,8 +357,10 @@ function limpiarResultadosDecisiones() {
   [0, 1, 2].forEach((fila) => {
     [0, 1, 2].forEach((columna) => {
       const celda = document.getElementById(`pago_${fila}_${columna}`);
-      if (celda) celda.textContent = 'Calcula para ver el resultado';
+      if (celda) celda.innerHTML = '<span class="decision-vacio">Llene aquí y pulse Calcular</span>';
     });
+    const celdaVme = document.getElementById(`vme_${fila}`);
+    if (celdaVme) celdaVme.innerHTML = '<span class="decision-vacio">—</span>';
   });
 }
 
@@ -328,6 +370,8 @@ function limpiarRecomendacionDecisiones() {
   [0, 1, 2].forEach((fila) => {
     const filaTabla = document.getElementById(`pedido_fila_${fila}`);
     if (filaTabla) filaTabla.classList.remove('decision-elegida');
+    const badge = document.getElementById(`badge_rec_${fila}`);
+    if (badge) badge.hidden = true;
   });
 }
 
@@ -394,12 +438,18 @@ function mostrarMatrizDecisiones(resultado, criterio) {
       </div>
     </section>` : '';
   resultado.filas.forEach((fila, indiceFila) => {
+    const esRecomendada = fila.cantidad === pedidoRecomendado;
     const filaTabla = document.getElementById(`pedido_fila_${indiceFila}`);
-    filaTabla.classList.toggle('decision-elegida', fila.cantidad === pedidoRecomendado);
-    document.getElementById(`vme_${indiceFila}`).textContent = fmtBs(fila.vme);
+    filaTabla.classList.toggle('decision-elegida', esRecomendada);
+    const badge = document.getElementById(`badge_rec_${indiceFila}`);
+    if (badge) badge.hidden = !esRecomendada;
+    document.getElementById(`vme_${indiceFila}`).innerHTML = `<strong>${fmtBs(fila.vme)}</strong>`;
     fila.pagos.forEach((pago, indiceColumna) => {
+      const tono = pago.resultado_caja > 0
+        ? 'decision-monto-ok'
+        : (pago.resultado_caja < 0 ? 'decision-monto-neg' : 'decision-monto-cero');
       document.getElementById(`pago_${indiceFila}_${indiceColumna}`).innerHTML = `
-        <strong>${fmtBs(pago.resultado_caja)}</strong>
+        <strong class="decision-monto ${tono}">${fmtBs(pago.resultado_caja)}</strong>
         <small>${fmtNum(pago.vendidas)} vendidas · ${fmtNum(pago.sobrantes)} sobrantes${pago.demanda_no_atendida ? ` · ${fmtNum(pago.demanda_no_atendida)} no atendidas` : ''}</small>`;
     });
   });

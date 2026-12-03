@@ -223,13 +223,18 @@ minimarket-io2/
 
 | Tabla | Campos |
 |---|---|
-| `productos` | id, nombre, categoria, stock_actual, costo_unitario (c), costo_pedido (K), porcentaje_mantener (i, en %), tiempo_entrega_dias (L), demanda_anual (d), precio_venta |
-| `ventas` | id, fecha_hora — una fila por venta (carrito) = un cliente |
-| `venta_items` | id, venta_id, producto_id, cantidad, precio_unitario (cobrado), costo_unitario (al momento de la venta) |
+| `productos` | id, nombre, categoria, stock_actual (suma de lotes), costo_unitario (c), costo_pedido (K), porcentaje_mantener (i, en %), tiempo_entrega_dias (L), demanda_anual (d), precio_venta |
+| `tickets` | id, fecha_hora — una fila por venta (carrito) = un cliente |
+| `ventas` | líneas del ticket: ticket_id, producto_id, cantidad, precio_unitario y costo_unitario guardados al vender |
+| `inventario_lotes` | producto_id, cantidad_inicial, cantidad_actual, fecha_ingreso, fecha_caducidad (opcional), origen |
+| `venta_lotes` | relación entre cada línea de venta y los lotes descontados (trazabilidad FEFO) |
+| `mermas` | lote_id, cantidad retirada por vencimiento, fecha_hora y motivo |
 | `pedidos` | id, producto_id, cantidad, proveedor (opcional), fecha_pedido, fecha_estimada, estado (`pendiente` / `recibido`), fecha_recibido |
 | `config_caja` | id, num_cajas (s), tiempo_atencion_min, capacidad_maxima (K, opcional), costo_cajero_hora, costo_espera_cliente_hora |
 | `usuarios` | id, usuario, nombre, clave_hash (`scrypt$sal$hash`), creado_en |
 | `sesiones` | token_hash (SHA-256 del token), usuario_id, expira |
+
+El stock previo se conserva durante la migración como lote «sin fecha» y puede dividirse en lotes con vencimientos conocidos desde Inventarios. La caja descuenta primero el lote con vencimiento más próximo (FEFO), alerta a 15 días y bloquea la venta de lotes vencidos hasta retirarlos como merma.
 
 ---
 

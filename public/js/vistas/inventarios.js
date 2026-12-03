@@ -65,9 +65,18 @@ async function renderTabInv() {
 async function tabProductos(panel) {
   inv.productos = await api('/inventarios');
   const alertas = inv.productos.filter((p) => p.pedir_ya);
+  const alertasCaducidad = inv.productos.filter((p) => p.lotes_vencidos || p.lotes_por_vencer);
   if (!inv.productos.some((p) => p.id === inv.sel)) inv.sel = (alertas[0] || inv.productos[0])?.id ?? null;
 
-  panel.innerHTML = esSimple() ? productosSimpleHTML(alertas) : `
+  panel.innerHTML = `${alertasCaducidad.length ? `
+    <div class="aviso ${alertasCaducidad.some((p) => p.lotes_vencidos) ? 'aviso-peligro' : 'aviso-info'}">
+      ${ico(alertasCaducidad.some((p) => p.lotes_vencidos) ? 'alert-triangle' : 'calendar-clock')}
+      <div><strong>Control de caducidad:</strong>
+        ${alertasCaducidad.map((p) => `${esc(p.nombre)}: ${p.stock_vencido ? `<span class="texto-peligro">${fmtNum(p.stock_vencido)} vencidas</span>` : ''}
+          ${p.stock_por_vencer ? `${p.stock_vencido ? ' · ' : ''}${fmtNum(p.stock_por_vencer)} por vencer en 15 días` : ''}`).join('; ')}.
+        Abre «Lotes» en el producto para revisar o retirar unidades vencidas.</div>
+    </div>` : ''}
+  ${esSimple() ? productosSimpleHTML(alertas) : `
     ${alertas.length ? `
       <div class="aviso aviso-peligro">${ico('alert-triangle')}
         <div><strong>${alertas.length} producto${alertas.length > 1 ? 's' : ''} en punto de reorden:</strong>
@@ -115,6 +124,9 @@ async function tabProductos(panel) {
                   <button class="btn-icono" data-accion="editar" title="Editar" aria-label="Editar ${esc(p.nombre)}">
                     ${ico('pencil')}
                   </button>
+                  <button class="btn-icono" data-accion="lotes" title="Lotes y caducidad" aria-label="Gestionar lotes de ${esc(p.nombre)}">
+                    ${ico('calendar-clock')}
+                  </button>
                   <button class="btn-icono peligro" data-accion="eliminar" title="Eliminar" aria-label="Eliminar ${esc(p.nombre)}">
                     ${ico('trash-2')}
                   </button>
@@ -125,7 +137,7 @@ async function tabProductos(panel) {
       </div>` : estadoVacio({ icono: 'package-open', titulo: 'Aún no hay productos', texto: 'Crea el primero para calcular su lote económico y su punto de reorden.', accion: `<button class="btn btn-primario" id="btnNuevoVacio">${ico('plus')} Nuevo producto</button>` })}
     </div>
 
-    <div id="detalle"></div>`;
+    <div id="detalle"></div>`}`;
 
   document.getElementById('btnNuevo').addEventListener('click', () => formularioProducto());
   panel.querySelectorAll('[data-pedir]').forEach((b) => b.addEventListener('click', () =>
@@ -138,6 +150,7 @@ async function tabProductos(panel) {
       const accion = e.target.closest('[data-accion]')?.dataset.accion;
       const prod = inv.productos.find((p) => p.id === id);
       if (accion === 'pedido') return registrarPedido(prod, renderTabInv);
+      if (accion === 'lotes') return gestionarLotes(prod);
       if (accion === 'editar') return formularioProducto(prod);
       if (accion === 'eliminar') return eliminarProducto(prod);
       inv.sel = id;
@@ -234,6 +247,9 @@ function productosSimpleHTML(alertas) {
                 <td class="acciones">
                   <button class="btn-icono" data-accion="pedido" title="Registrar pedido recibido" aria-label="Registrar pedido de ${esc(p.nombre)}">
                     ${ico('truck')}
+                  </button>
+                  <button class="btn-icono" data-accion="lotes" title="Lotes y caducidad" aria-label="Gestionar lotes de ${esc(p.nombre)}">
+                    ${ico('calendar-clock')}
                   </button>
                   <button class="btn-icono" data-accion="editar" title="Editar" aria-label="Editar ${esc(p.nombre)}">
                     ${ico('pencil')}
@@ -652,6 +668,141 @@ function dibujarCurva(serie, opt) {
   });
 }
 
+const fmtFechaCaducidad = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+async function gestionarLotes(producto) {
+  try {
+    const datos = await api(`/productos/${producto.id}/lotes`);
+    const disponiblesSinFecha = datos.resumen.stock_sin_fecha;
+    const modal = abrirModal(`
+      <div class="modal-header">
+        <h3>${ico('calendar-clock')} Lotes y caducidad · ${esc(producto.nombre)}</h3>
+        <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar">${ico('x')}</button>
+      </div>
+      <div class="modal-body">
+        <p class="sub">El stock total es ${fmtNum(datos.producto.stock_actual)} u. Se venden primero los lotes que vencen antes (FEFO); los vencidos no se pueden vender.</p>
+        ${disponiblesSinFecha ? `<div class="aviso aviso-info">${ico('info')} <div>Hay ${fmtNum(disponiblesSinFecha)} u sin fecha. Puedes asignarles una fecha en vez de sumarlas otra vez al stock.</div></div>` : ''}
+        <div class="tabla-wrap">
+          <table class="tabla">
+            <thead><tr><th>Lote</th><th>Vence</th><th class="num">Disponible</th><th>Estado</th><th class="acciones">Acción</th></tr></thead>
+            <tbody>${datos.lotes.map((lote) => `
+              <tr>
+                <td>#${lote.id}</td>
+                <td>${lote.fecha_caducidad ? fmtFechaCaducidad(lote.fecha_caducidad) : 'Sin fecha'}</td>
+                <td class="num">${fmtNum(lote.cantidad_actual)} u</td>
+                <td><span class="badge ${lote.estado === 'vencido' ? 'badge-peligro' : lote.estado === 'por_vencer' || lote.estado === 'sin_fecha' ? 'badge-aviso' : 'badge-ok'}">
+                  ${lote.estado === 'por_vencer' ? 'Vence pronto' : lote.estado === 'sin_fecha' ? 'Sin fecha' : lote.estado === 'vencido' ? 'Vencido' : 'Vigente'}
+                </span></td>
+                <td class="acciones">${lote.estado === 'vencido' && lote.cantidad_actual > 0
+                  ? `<button type="button" class="btn btn-chico btn-peligro" data-merma="${lote.id}">Retirar ${fmtNum(lote.cantidad_actual)} u</button>`
+                  : '—'}</td>
+              </tr>`).join('') || '<tr><td colspan="5">No hay lotes registrados.</td></tr>'}</tbody>
+          </table>
+        </div>
+        <form id="formLote" class="form-grid">
+          <label class="campo campo-ancho">
+            <span>¿Qué stock vas a registrar?</span>
+            <select name="modo" class="select select-ancho">
+              <option value="nuevo">Agregar unidades nuevas al stock</option>
+              ${disponiblesSinFecha ? '<option value="existente">Asignar fecha a unidades actuales sin fecha (no suma stock)</option>' : ''}
+            </select>
+          </label>
+          <label class="campo">
+            <span>Cantidad</span>
+            <input name="cantidad" type="number" min="1" max="1000000" step="1" required />
+            <small class="error" data-error="cantidad"></small>
+          </label>
+          <label class="campo">
+            <span>Fecha de caducidad</span>
+            <input name="fecha_caducidad" type="date" />
+            <small class="error" data-error="fecha_caducidad"></small>
+          </label>
+          <p class="formula-nota campo-ancho">Deja la fecha vacía si el producto no vence o aún no la conoces. Los lotes sin fecha se venderán después de los lotes con fecha.</p>
+          <p class="error error-general campo-ancho"></p>
+          <div class="modal-footer campo-ancho">
+            <button type="button" class="btn" data-cerrar>Cerrar</button>
+            <button type="submit" class="btn btn-primario">Guardar lote</button>
+          </div>
+        </form>
+        ${datos.mermas.length ? `
+          <h4>Retiros por vencimiento</h4>
+          <ul class="lista-simple">${datos.mermas.map((m) =>
+            `<li>${fmtNum(m.cantidad)} u · lote #${m.lote_id} · ${fmtFechaHora(m.fecha_hora)}</li>`).join('')}</ul>` : ''}
+      </div>`);
+
+    modal.querySelector('#formLote').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      form.querySelectorAll('.error').forEach((el) => { el.textContent = ''; });
+      form.querySelectorAll('.invalido').forEach((el) => el.classList.remove('invalido'));
+      const cantidad = form.elements.cantidad.value;
+      if (!form.elements.cantidad.checkValidity()) {
+        form.elements.cantidad.classList.add('invalido');
+        form.querySelector('[data-error="cantidad"]').textContent = 'Escribe una cantidad entera mayor que cero.';
+        return;
+      }
+      if (form.elements.modo.value === 'existente' && !form.elements.fecha_caducidad.value) {
+        form.elements.fecha_caducidad.classList.add('invalido');
+        form.querySelector('[data-error="fecha_caducidad"]').textContent = 'Indica la fecha del lote que estás identificando.';
+        return;
+      }
+      const btn = form.querySelector('[type=submit]');
+      btn.disabled = true;
+      try {
+        await api(`/productos/${producto.id}/lotes`, {
+          method: 'POST',
+          body: {
+            cantidad: Number(cantidad),
+            fecha_caducidad: form.elements.fecha_caducidad.value || null,
+            modo: form.elements.modo.value,
+          },
+        });
+        toast(form.elements.modo.value === 'existente' ? 'Fecha asignada al stock existente' : 'Lote agregado al stock');
+        cerrarModal();
+        await renderTabInv();
+        await gestionarLotes(producto);
+      } catch (err) {
+        btn.disabled = false;
+        for (const [campo, mensaje] of Object.entries(err.errores || {})) {
+          const error = form.querySelector(`[data-error="${campo}"]`);
+          if (error) error.textContent = mensaje;
+        }
+        form.querySelector('.error-general').textContent = err.message;
+      }
+    });
+
+    modal.querySelectorAll('[data-merma]').forEach((boton) => boton.addEventListener('click', async () => {
+      const lote = datos.lotes.find((item) => item.id === Number(boton.dataset.merma));
+      const ok = await confirmar({
+        titulo: 'Retirar lote vencido',
+        icono: 'trash-2',
+        mensaje: `<p>¿Confirmas que retiraste como merma las <strong>${fmtNum(lote.cantidad_actual)} unidades</strong> del lote vencido de <strong>${esc(producto.nombre)}</strong>?</p>
+          <p>La cantidad se descontará del stock y quedará registrada en el historial de mermas.</p>`,
+        textoOk: 'Confirmar retiro',
+        peligro: true,
+      });
+      if (!ok) {
+        cerrarModal();
+        await gestionarLotes(producto);
+        return;
+      }
+      try {
+        await api(`/productos/${producto.id}/lotes/${lote.id}/merma`, {
+          method: 'POST', body: { cantidad: lote.cantidad_actual },
+        });
+        toast('Lote retirado del stock como merma');
+        cerrarModal();
+        await renderTabInv();
+        await gestionarLotes(producto);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }));
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 /* ---------- CRUD: formulario, eliminar ---------- */
 
 const CAMPOS_PRODUCTO = [
@@ -683,10 +834,12 @@ function formularioProducto(prod = null) {
               <span>${S(f.simple || f.etiqueta, f.etiqueta)}${esSimple() && f.tip ? ` ${ayuda(f.tip)}` : ''}</span>
               <div class="input-unidad">
                 <input name="${f.id}" type="${f.tipo || 'number'}" ${f.attrs}
+                       ${editar && f.id === 'stock_actual' ? 'readonly aria-readonly="true"' : ''}
                        value="${prod ? esc(prod[f.id]) : ''}" />
                 ${f.unidad ? `<em>${f.unidad}</em>` : ''}
               </div>
               <small class="error" data-error="${f.id}"></small>
+              ${editar && f.id === 'stock_actual' ? '<small class="ayuda">El stock se modifica desde «Lotes y caducidad» para conservar el detalle de cada lote.</small>' : ''}
               ${f.id === 'costo_pedido' ? '<small class="ayuda">Costo de tramitar cada pedido al proveedor; no es un precio por unidad.</small>' : ''}
               ${f.id === 'precio_venta' ? '<small class="texto-peligro" data-aviso-precio hidden>El precio de venta es menor al costo unitario.</small>' : ''}
             </label>`).join('')}

@@ -109,24 +109,48 @@ function filaPedido(o, hoy) {
 }
 
 async function recibirPedido(o) {
-  const ok = await confirmar({
-    titulo: 'Marcar pedido como recibido',
-    icono: 'package-check',
-    mensaje: `
-      <p>¿Llegaron las <strong>${fmtNum(o.cantidad)}</strong> unidades de <strong>${esc(o.producto)}</strong>?</p>
-      <p>Se sumarán al stock: <strong>${fmtNum(o.stock_actual)}</strong> → <strong>${fmtNum(o.stock_actual + o.cantidad)}</strong> unidades.</p>
-      <p class="sub">Si llegó una cantidad distinta, elimina este pedido y registra uno nuevo con la cantidad correcta.</p>`,
-    textoOk: 'Sí, recibido',
+  const m = abrirModal(`
+    <form id="formRecibirPedido" novalidate>
+      <div class="modal-header"><h3>${ico('package-check')} Marcar pedido como recibido</h3>
+        <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar">${ico('x')}</button></div>
+      <div class="modal-body">
+        <p>¿Llegaron las <strong>${fmtNum(o.cantidad)}</strong> unidades de <strong>${esc(o.producto)}</strong>?</p>
+        <p>Se sumarán al stock: <strong>${fmtNum(o.stock_actual)}</strong> → <strong>${fmtNum(o.stock_actual + o.cantidad)}</strong> unidades.</p>
+        <label class="campo">
+          <span>Fecha de caducidad (opcional)</span>
+          <input name="fecha_caducidad" type="date" min="${fechaMasDias(0)}" />
+          <small class="error" data-error="fecha_caducidad"></small>
+        </label>
+        <p class="sub">Para productos que vencen, registra la fecha del lote recibido. Si no vence o no la conoces, déjala vacía.</p>
+        <p class="error error-general"></p>
+        <p class="sub">Si llegó una cantidad distinta, elimina este pedido y registra uno nuevo con la cantidad correcta.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-primario">Sí, recibido</button>
+      </div>
+    </form>`);
+  m.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    form.querySelectorAll('.error').forEach((el) => { el.textContent = ''; });
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const r = await api(`/pedidos/${o.id}/recibir`, {
+        method: 'POST',
+        body: { fecha_caducidad: form.elements.fecha_caducidad.value || null },
+      });
+      cerrarModal();
+      toast(`Recibido: ${r.producto} ahora tiene ${fmtNum(r.stock_actual)} unidades`);
+      navegar();
+    } catch (err) {
+      btn.disabled = false;
+      const errorFecha = form.querySelector('[data-error="fecha_caducidad"]');
+      if (err.errores?.fecha_caducidad) errorFecha.textContent = err.errores.fecha_caducidad;
+      form.querySelector('.error-general').textContent = err.message;
+    }
   });
-  if (!ok) return;
-  try {
-    const r = await api(`/pedidos/${o.id}/recibir`, { method: 'POST' });
-    toast(`Recibido: ${r.producto} ahora tiene ${fmtNum(r.stock_actual)} unidades`);
-    navegar();
-  } catch (err) {
-    toast(err.message, 'error');
-    navegar();
-  }
 }
 
 async function eliminarPedido(o) {

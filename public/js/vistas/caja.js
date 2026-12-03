@@ -80,10 +80,10 @@ async function tabPos(panel) {
   const [productos, hoy] = await Promise.all([api('/inventarios'), api('/ventas/hoy')]);
   caja.productos = productos;
   // Quita del carrito lo que ya no existe y ajusta a lo que hay en stock
-  caja.carrito = caja.carrito.filter((linea) => productos.some((p) => p.id === linea.producto_id && p.stock_actual > 0));
+  caja.carrito = caja.carrito.filter((linea) => productos.some((p) => p.id === linea.producto_id && p.stock_vendible > 0));
   caja.carrito.forEach((linea) => {
     const p = productos.find((x) => x.id === linea.producto_id);
-    if (linea.cantidad > p.stock_actual) linea.cantidad = p.stock_actual;
+    if (linea.cantidad > p.stock_vendible) linea.cantidad = p.stock_vendible;
   });
 
   panel.innerHTML = `
@@ -96,7 +96,7 @@ async function tabPos(panel) {
           <span>Producto</span>
           <select name="producto_id" id="posProducto" class="select select-ancho">
             ${productos.map((p) => `<option value="${p.id}" ${p.id === caja.posProducto ? 'selected' : ''}
-                ${p.stock_actual === 0 ? 'disabled' : ''}>${esc(p.nombre)} — stock ${fmtNum(p.stock_actual)}${p.stock_actual === 0 ? ' (agotado)' : ''}</option>`).join('')}
+                ${p.stock_vendible === 0 ? 'disabled' : ''}>${esc(p.nombre)} — disponible ${fmtNum(p.stock_vendible)}${p.stock_vendible === 0 ? ' (sin stock vendible)' : ''}</option>`).join('')}
           </select>
           <small class="error" data-error="producto_id"></small>
         </label>
@@ -168,15 +168,21 @@ async function tabPos(panel) {
     const p = caja.productos.find((x) => x.id === Number($sel.value));
     caja.posProducto = p?.id ?? null;
     const agregado = caja.carrito.find((linea) => linea.producto_id === p?.id)?.cantidad || 0;
-    const disponible = p ? Math.max(0, p.stock_actual - agregado) : 0;
+    const disponible = p ? Math.max(0, p.stock_vendible - agregado) : 0;
     document.getElementById('posInfo').innerHTML = p ? `
       <div class="pos-info">
         <div><span>Stock</span><strong>${fmtNum(p.stock_actual)} u</strong></div>
+        ${p.stock_vencido ? `<div class="texto-peligro"><span>Vencido · no vendible</span><strong>${fmtNum(p.stock_vencido)} u</strong></div>` : ''}
+        ${p.stock_sin_fecha ? `<div><span>Sin fecha registrada</span><strong>${fmtNum(p.stock_sin_fecha)} u</strong></div>` : ''}
         <div><span>Disponible para agregar</span><strong>${fmtNum(disponible)} u</strong></div>
         <div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>
         <div><span>Precio de venta</span><strong>${fmtBs(p.precio_venta)}</strong></div>
         <div><span>Estado</span>${badgeEstado(p)}</div>
       </div>` : '';
+    if (p?.stock_sin_fecha) {
+      document.getElementById('posInfo').innerHTML += `<div class="aviso aviso-info aviso-compacto">${ico('info')}
+        <div>${fmtNum(p.stock_sin_fecha)} unidad(es) no tienen fecha registrada; confirma su estado antes de venderlas.</div></div>`;
+    }
     $cant.max = p ? disponible : '';
     document.getElementById('btnAgregarLinea').disabled = !p || disponible < 1;
   };
@@ -200,8 +206,8 @@ async function tabPos(panel) {
 
     const existente = caja.carrito.find((linea) => linea.producto_id === p.id);
     const cantidadActual = existente?.cantidad || 0;
-    if (cantidadActual + cantidad > p.stock_actual) {
-      return mostrarAvisoCarrito(`Stock insuficiente para ${p.nombre}: quedan ${p.stock_actual - cantidadActual} unidad(es) disponibles.`);
+    if (cantidadActual + cantidad > p.stock_vendible) {
+      return mostrarAvisoCarrito(`Stock vendible insuficiente para ${p.nombre}: quedan ${p.stock_vendible - cantidadActual} unidad(es) disponibles.`);
     }
     if (existente) existente.cantidad += cantidad;
     else caja.carrito.push({ producto_id: p.id, cantidad });
@@ -226,8 +232,8 @@ async function tabPos(panel) {
     if (!caja.carrito.length) return mostrarAvisoCarrito('Agrega al menos un producto antes de registrar el ticket.');
     for (const linea of caja.carrito) {
       const producto = caja.productos.find((p) => p.id === linea.producto_id);
-      if (!producto || linea.cantidad > producto.stock_actual) {
-        return mostrarAvisoCarrito(`Stock insuficiente para ${producto?.nombre || 'un producto del ticket'}. Revisa la cantidad y vuelve a intentar.`);
+      if (!producto || linea.cantidad > producto.stock_vendible) {
+        return mostrarAvisoCarrito(`Stock vendible insuficiente para ${producto?.nombre || 'un producto del ticket'}. Revisa la cantidad y vuelve a intentar.`);
       }
     }
 
@@ -274,9 +280,9 @@ async function tabPos(panel) {
         if (producto) Object.assign(producto, actualizado);
       });
       caja.carrito = [];
-      caja.posProducto = (caja.productos.find((p) => p.stock_actual > 0) || caja.productos[0])?.id ?? null;
+      caja.posProducto = (caja.productos.find((p) => p.stock_vendible > 0) || caja.productos[0])?.id ?? null;
       $sel.innerHTML = caja.productos.map((producto) => `<option value="${producto.id}" ${producto.id === caja.posProducto ? 'selected' : ''}
-        ${producto.stock_actual === 0 ? 'disabled' : ''}>${esc(producto.nombre)} — stock ${fmtNum(producto.stock_actual)}${producto.stock_actual === 0 ? ' (agotado)' : ''}</option>`).join('');
+        ${producto.stock_vendible === 0 ? 'disabled' : ''}>${esc(producto.nombre)} — disponible ${fmtNum(producto.stock_vendible)}${producto.stock_vendible === 0 ? ' (sin stock vendible)' : ''}</option>`).join('');
       $cant.value = 1;
       renderCarrito();
       actualizarInfo();

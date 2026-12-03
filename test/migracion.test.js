@@ -44,5 +44,8 @@ test('migra ventas antiguas como tickets de un solo producto sin perder datos', 
   assert.equal(ventas[0].cantidad, 2);
   assert.equal(ventas[0].precio_unitario, null, 'las ventas antiguas siguen usando el precio actual del producto');
   assert.equal(ventas[0].costo_unitario, 10);
+  const lotes = db.prepare('SELECT cantidad_actual, fecha_caducidad, origen FROM inventario_lotes WHERE producto_id = 1').all();
+  assert.deepEqual(lotes, [{ cantidad_actual: 50, fecha_caducidad: null, origen: 'migracion' }],
+    'el stock previo se conserva en un lote sin fecha hasta que se clasifique');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'ventas_antiguas'").get().n, 0);
 });

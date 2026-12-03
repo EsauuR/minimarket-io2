@@ -1232,3 +1232,123 @@ th.num .th-ayuda { justify-content: flex-end; }
   .topbar h1 { font-size: 16px; }
   .ayuda-acciones { grid-template-columns: minmax(0, 1fr); }
 }
+/* Panel de controles y mejora visual en Decisiones */
+.decision-controles {
+  margin: 16px 0 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.tabla-decisiones {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.tabla-decisiones thead th {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-fuerte);
+  padding: 14px 12px;
+}
+
+.tabla-decisiones tbody th {
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+}
+
+.tabla-decisiones tbody td {
+  padding: 13px 14px;
+  background: var(--surface);
+}
+
+.decision-fila-titulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.decision-badge-rec {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--accent);
+  color: #fff;
+}
+
+.tabla-decisiones tbody tr.decision-elegida th,
+.tabla-decisiones tbody tr.decision-elegida td {
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--surface));
+}
+
+.decision-monto {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin-bottom: 2px;
+}
+
+.decision-monto-ok {
+  color: var(--accent-text);
+}
+
+.decision-monto-neg {
+  color: var(--danger-text);
+}
+
+.decision-monto-cero {
+  color: var(--text);
+}
+
+.decision-vacio {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-style: italic;
+}
+.decision-resumen-corto {
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+
+.decision-nota-desplegable {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 8px 12px;
+}
+
+.decision-nota-desplegable summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.decision-nota-desplegable summary::-webkit-details-marker {
+  display: none;
+}
+
+.decision-nota-desplegable summary::before {
+  content: '▸ ';
+  color: var(--primary-text);
+}
+
+.decision-nota-desplegable[open] summary::before {
+  content: '▾ ';
+}
+
+.decision-nota-desplegable .formula-nota {
+  margin-top: 8px;
+  margin-bottom: 2px;
+  line-height: 1.55;
+}

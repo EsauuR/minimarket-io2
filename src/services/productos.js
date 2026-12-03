@@ -1,5 +1,6 @@
 const { db, borrarVentasVacias } = require('../db/database');
 const { ErrorValidacion, ErrorNoEncontrado } = require('../errores');
+const lotes = require('./lotes');
 
 const aNumero = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
 
@@ -71,19 +72,25 @@ function validar(datos, idActual = null) {
 }
 
 function listar() {
-  return db.prepare(`
+  const productos = db.prepare(`
     SELECT p.*,
       (SELECT COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) FROM ventas v WHERE v.producto_id = p.id) AS total_ventas,
       (SELECT COUNT(*) FROM pedidos o WHERE o.producto_id = p.id) AS total_pedidos
     FROM productos p ORDER BY p.nombre`).all();
+  return productos.map((p) => ({
+    ...p,
+    stock_vendible: lotes.stockVendible(p.id),
+    ...lotes.resumen(p.id),
+  }));
 }
 
 function obtener(id) {
-  return db.prepare(`
+  const p = db.prepare(`
     SELECT p.*,
       (SELECT COUNT(DISTINCT COALESCE(v.ticket_id, v.id)) FROM ventas v WHERE v.producto_id = p.id) AS total_ventas,
       (SELECT COUNT(*) FROM pedidos o WHERE o.producto_id = p.id) AS total_pedidos
     FROM productos p WHERE p.id = ?`).get(id);
+  return p ? { ...p, stock_vendible: lotes.stockVendible(p.id), ...lotes.resumen(p.id) } : p;
 }
 
 function obtenerOFallar(id) {
@@ -94,17 +101,25 @@ function obtenerOFallar(id) {
 
 function crear(datos) {
   const p = validar(datos);
-  const info = db.prepare(`
-    INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, precio_venta, costo_pedido,
-                           porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
-    VALUES (@nombre, @categoria, @stock_actual, @costo_unitario, @precio_venta, @costo_pedido,
-            @porcentaje_mantener, @tiempo_entrega_dias, @demanda_anual)`).run(p);
-  return obtener(Number(info.lastInsertRowid));
+  const id = db.transaction(() => {
+    const info = db.prepare(`
+      INSERT INTO productos (nombre, categoria, stock_actual, costo_unitario, precio_venta, costo_pedido,
+                             porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
+      VALUES (@nombre, @categoria, @stock_actual, @costo_unitario, @precio_venta, @costo_pedido,
+              @porcentaje_mantener, @tiempo_entrega_dias, @demanda_anual)`).run(p);
+    const productoId = Number(info.lastInsertRowid);
+    lotes.migrarStockInicial(productoId, p.stock_actual);
+    return productoId;
+  })();
+  return obtener(id);
 }
 
 function actualizar(id, datos) {
-  obtenerOFallar(id);
+  const actual = obtenerOFallar(id);
   const p = validar(datos, id);
+  if (p.stock_actual !== actual.stock_actual) {
+    throw new ErrorValidacion({ stock_actual: 'El stock se administra por lotes. Usa «Lotes» para agregar, asignar o retirar unidades.' });
+  }
   db.prepare(`
     UPDATE productos SET nombre = @nombre, categoria = @categoria, stock_actual = @stock_actual,
       costo_unitario = @costo_unitario, precio_venta = @precio_venta, costo_pedido = @costo_pedido,

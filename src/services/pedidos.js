@@ -6,6 +6,7 @@
 const { db } = require('../db/database');
 const { ErrorValidacion, ErrorNoEncontrado } = require('../errores');
 const { formatearFechaLocal, esFechaISO } = require('../fechas');
+const lotes = require('./lotes');
 
 const MAX_CANTIDAD = 1000000;
 
@@ -86,14 +87,19 @@ function crear(datos = {}) {
 }
 
 /** Marca el pedido como recibido y suma la cantidad al stock (en una sola transacción). */
-const recibir = db.transaction((id) => {
+const recibir = db.transaction((id, datos = {}) => {
   const o = obtener(id);
   if (o.estado === 'recibido') {
     throw new ErrorValidacion({ estado: 'Este pedido ya fue recibido.' }, 'Este pedido ya estaba marcado como recibido; el stock no se volvió a sumar.');
   }
+  const fecha_caducidad = lotes.normalizarFecha(datos.fecha_caducidad);
+  if (fecha_caducidad && fecha_caducidad < formatearFechaLocal().slice(0, 10)) {
+    throw new ErrorValidacion({ fecha_caducidad: 'La fecha de caducidad de un lote recibido no puede estar vencida.' });
+  }
   const upd = db.prepare(`UPDATE pedidos SET estado = 'recibido', fecha_recibido = ? WHERE id = ? AND estado = 'pendiente'`)
     .run(formatearFechaLocal(), o.id);
   if (upd.changes === 0) throw new ErrorValidacion({ estado: 'Este pedido ya fue recibido.' });
+  lotes.crearLote(o.producto_id, o.cantidad, fecha_caducidad, 'pedido');
   db.prepare('UPDATE productos SET stock_actual = stock_actual + ? WHERE id = ?').run(o.cantidad, o.producto_id);
   return obtener(o.id);
 });

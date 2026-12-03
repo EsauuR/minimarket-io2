@@ -36,6 +36,17 @@ function crearTablas() {
       demanda_anual       REAL    NOT NULL CHECK (demanda_anual >= 0)
     );
 
+    CREATE TABLE IF NOT EXISTS inventario_lotes (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      producto_id      INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
+      cantidad_inicial INTEGER NOT NULL CHECK (cantidad_inicial > 0),
+      cantidad_actual  INTEGER NOT NULL CHECK (cantidad_actual >= 0),
+      fecha_ingreso    TEXT    NOT NULL,
+      fecha_caducidad  TEXT,
+      origen           TEXT    NOT NULL DEFAULT 'manual'
+    );
+    CREATE INDEX IF NOT EXISTS idx_lotes_producto ON inventario_lotes(producto_id, fecha_caducidad);
+
     CREATE TABLE IF NOT EXISTS tickets (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       fecha_hora TEXT    NOT NULL
@@ -53,6 +64,21 @@ function crearTablas() {
     CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha_hora);
     CREATE INDEX IF NOT EXISTS idx_ventas_producto ON ventas(producto_id);
     CREATE INDEX IF NOT EXISTS idx_tickets_fecha ON tickets(fecha_hora);
+
+    CREATE TABLE IF NOT EXISTS venta_lotes (
+      venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+      lote_id  INTEGER NOT NULL REFERENCES inventario_lotes(id) ON DELETE CASCADE,
+      cantidad INTEGER NOT NULL CHECK (cantidad > 0),
+      PRIMARY KEY (venta_id, lote_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS mermas (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      lote_id    INTEGER NOT NULL REFERENCES inventario_lotes(id) ON DELETE CASCADE,
+      cantidad   INTEGER NOT NULL CHECK (cantidad > 0),
+      fecha_hora TEXT    NOT NULL,
+      motivo     TEXT    NOT NULL DEFAULT 'Producto vencido'
+    );
 
     CREATE TABLE IF NOT EXISTS pedidos (
       id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -123,6 +149,14 @@ function crearTablas() {
         const ticketId = crearTicket.run(venta.fecha_hora).lastInsertRowid;
         asignarTicket.run(ticketId, venta.id);
       });
+
+    db.exec(`
+      INSERT INTO inventario_lotes (producto_id, cantidad_inicial, cantidad_actual, fecha_ingreso, fecha_caducidad, origen)
+      SELECT p.id, p.stock_actual, p.stock_actual, date('now', 'localtime'), NULL, 'migracion'
+      FROM productos p
+      WHERE p.stock_actual > 0
+        AND NOT EXISTS (SELECT 1 FROM inventario_lotes l WHERE l.producto_id = p.id)
+    `);
   })();
 }
 

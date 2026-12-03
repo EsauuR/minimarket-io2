@@ -138,6 +138,13 @@ function sembrarDatos(db, { forzar = false } = {}) {
                              porcentaje_mantener, tiempo_entrega_dias, demanda_anual)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const ids = PRODUCTOS.map((p) => Number(insProd.run(...p).lastInsertRowid));
+    const insLoteInicial = db.prepare(`
+      INSERT INTO inventario_lotes
+        (producto_id, cantidad_inicial, cantidad_actual, fecha_ingreso, fecha_caducidad, origen)
+      VALUES (?, ?, ?, date('now', 'localtime'), NULL, 'semilla')`);
+    ids.forEach((id, i) => {
+      if (PRODUCTOS[i][2] > 0) insLoteInicial.run(id, PRODUCTOS[i][2], PRODUCTOS[i][2]);
+    });
     const precio = Object.fromEntries(ids.map((id, i) => [id, { venta: PRODUCTOS[i][4], costo: PRODUCTOS[i][3] }]));
 
     const insTicket = db.prepare('INSERT INTO tickets (fecha_hora) VALUES (@fecha_hora)');
