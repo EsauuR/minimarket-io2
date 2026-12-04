@@ -439,6 +439,28 @@ function limpiarRecomendacionDecisiones() {
   });
 }
 
+/**
+ * Explica por qué la cantidad recomendada aquí puede diferir del lote económico (Q*)
+ * que muestra Inventario: responden preguntas distintas.
+ */
+function notaLoteEconomico(resultado, academico) {
+  const eoq = decisiones.productos.find((p) => p.id === resultado.producto.id)?.eoq;
+  if (!eoq || !Number.isFinite(eoq.Q)) return '';
+  const q = fmtNum(Math.round(eoq.Q));
+  const t = fmtNum(Math.round(eoq.T));
+  const dias = fmtNum(resultado.horizonte_dias);
+  const texto = academico
+    ? `El modelo EOQ de Inventarios da <strong>Q* = ${q} u</strong> (T ≈ ${t} días): minimiza el costo total anual
+       suponiendo demanda conocida y constante, e incluye K y h. Esta matriz evalúa otra decisión: el pedido para un
+       horizonte de ${dias} días con demanda incierta, usando solo ingresos menos costo de compra (sin K ni h).
+       Por eso las cantidades no tienen por qué coincidir; se complementan.`
+    : `¿Por qué no coincide con Inventario? Allí se sugiere pedir <strong>${q} unidades cada ${t} días</strong>,
+       que es lo más barato a largo plazo si la demanda se mantiene estable. Aquí la pregunta es otra:
+       cuánto comprar para los próximos <strong>${dias} días</strong> si no sabes cuánto vas a vender.
+       Úsalo para ajustar la compra cuando esperas cambios (una promoción, una temporada o un producto nuevo).`;
+  return `<p class="decision-nota-eoq">${ico('info')} <span>${texto}</span></p>`;
+}
+
 function mostrarMatrizDecisiones(resultado, criterio) {
   const producto = resultado.producto;
   const nombres = {
@@ -492,6 +514,7 @@ function mostrarMatrizDecisiones(resultado, criterio) {
       <div>
         <h3>Conclusión de la decisión</h3>
         ${textoConclusion}
+        ${notaLoteEconomico(resultado, false)}
       </div>
     </section>`;
   const tablaArrepentimientos = criterio === 'savage' ? `
@@ -552,6 +575,7 @@ function mostrarMatrizDecisiones(resultado, criterio) {
         <strong>Resultado:</strong> pedir ${fmtNum(pedidoRecomendado)} unidades.
         El valor del criterio es <strong>${fmtBs(medidas[criterio][1])}</strong>.
       </div>
+      ${notaLoteEconomico(resultado, true)}
     </section>`;
   resultado.filas.forEach((fila, indiceFila) => {
     const esRecomendada = fila.cantidad === pedidoRecomendado;

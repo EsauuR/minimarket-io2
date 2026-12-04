@@ -1368,3 +1368,11 @@ th.num .th-ayuda { justify-content: flex-end; }
   margin-bottom: 2px;
   line-height: 1.55;
 }
+/* Nota que relaciona la matriz de decisiones con el lote económico (Q*) */
+.decision-nota-eoq {
+  display: flex; gap: 8px; align-items: flex-start;
+  margin: 12px 0 0; padding: 10px 12px;
+  border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
+  font-size: .9rem; line-height: 1.5; color: var(--text-2);
+}
+.decision-nota-eoq svg { flex: none; width: 16px; height: 16px; margin-top: 3px; }
