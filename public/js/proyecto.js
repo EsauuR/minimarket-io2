@@ -6,16 +6,16 @@
 const PROYECTO = {
   titulo: 'Sistema de gestión para minimarket',
   materia: 'Investigación Operativa II',
-  universidad: 'Nombre de la universidad',
+  universidad: 'Universidad Católica Boliviana "San Pablo"',
   carrera: 'Ingeniería de Sistemas',
-  docente: 'Nombre del docente',
+  docente: 'Blumen Lizeth Yapu Tapia',
   gestion: '2026',
   grupo: 'Grupo N.º 1',
 
   integrantes: [
-    { nombre: 'Integrante 1', rol: 'Teoría de Inventarios' },
-    { nombre: 'Integrante 2', rol: 'Teoría de Colas' },
-    { nombre: 'Integrante 3', rol: 'Base de datos y backend' },
-    { nombre: 'Integrante 4', rol: 'Interfaz y documentación' },
+    { nombre: 'Adrian Esau Quiroga Rivas', rol: 'Teoría de Inventarios, Teoría de Colas, Backend' },
+    { nombre: 'Yudith Noa Vargas', rol: 'Teoría de Decisiones, Interfaz y documentación' },
+    //{ nombre: 'Integrante 3', rol: 'Base de datos y backend' },
+    //{ nombre: 'Integrante 4', rol: 'Interfaz y documentación' },
   ],
 };

@@ -55,7 +55,7 @@ function renderizarAcerca() {
       .map((parte) => parte[0].toUpperCase()).join('');
     return `<div class="landing-team-member">
       <span class="landing-team-avatar">${esc(iniciales)}</span>
-      <div><strong>${esc(integrante.nombre)}</strong><span>${esc(integrante.rol || '')}</span></div>
+      <div><strong>${esc(integrante.nombre)}</strong></div>
     </div>`;
   }).join('');
 }

@@ -33,6 +33,23 @@ const PREGUNTAS = [
     ],
   },
   {
+    seccion: 'Decisiones de compra', icono: 'git-branch', vista: 'decisiones',
+    preguntas: [
+      { p: '¿Para qué sirve Decisiones de compra?', ir: '#/decisiones', guia: 'decisiones',
+        r: 'Compara cantidades de pedido pequeñas, medias y grandes frente a escenarios de demanda baja, normal y alta, para orientar cuánto comprar.' },
+      //{ p: '¿Es una matriz de costos?', ir: '#/decisiones',
+      //  r: 'No. Es una <strong>matriz de resultados monetarios</strong>: calcula los ingresos de las unidades que se venderían y resta el costo de la compra nueva. No incluye almacenamiento, operación ni impuestos.' },
+      { p: '¿Qué representan las filas y columnas?', ir: '#/decisiones',
+        r: 'Cada fila es una alternativa de cantidad a pedir y cada columna un escenario de demanda. Cada celda muestra el resultado monetario estimado de esa combinación.' },
+      { p: '¿Qué criterio de decisión debo elegir?', ir: '#/decisiones', guia: 'decisiones',
+        r: '<strong>Maximax</strong> favorece el mejor caso; <strong>Wald/Maximin</strong>, el mejor peor caso; <strong>Laplace</strong> promedia escenarios por igual; <strong>Hurwicz</strong> pondera mejor y peor caso; <strong>Savage</strong> minimiza el arrepentimiento máximo; y <strong>VME</strong> pondera cada resultado por su probabilidad.' },
+      { p: '¿Qué necesito para calcular el VME?', ir: '#/decisiones',
+        r: 'Asignar una probabilidad a demanda baja, normal y alta. Las tres deben sumar exactamente <strong>100%</strong>; el sistema elige la cantidad con el mayor valor esperado.' },
+      { p: '¿Qué muestra el modo académico de este módulo?', ir: '#/decisiones',
+        r: 'Muestra los procedimientos y fórmulas de Maximax, Wald/Maximin, Laplace, Hurwicz, Savage y VME. La calculadora interactiva está en el modo simple.' },
+    ],
+  },
+  {
     seccion: 'Pedidos', icono: 'truck', vista: 'pedidos',
     preguntas: [
       { p: '¿Cómo registro un pedido?', ir: '#/pedidos', practica: 'pedido',
@@ -77,7 +94,7 @@ const PREGUNTAS = [
     seccion: 'General', icono: 'settings', vista: null,
     preguntas: [
       { p: '¿Para qué sirve el modo académico?',
-        r: 'Muestra las fórmulas, los símbolos (λ, μ, Q*, R…) y las tablas completas de Investigación Operativa, ideal para la presentación. El <strong>modo simple</strong> usa frases claras y deja las fórmulas en «Ver cálculo».' },
+        r: 'Muestra fórmulas y notación de Investigación Operativa. En Decisiones de compra presenta el procedimiento de cada criterio; la calculadora interactiva está en modo simple. En el resto de módulos, el <strong>modo simple</strong> prioriza frases claras y deja cálculos detallados en «Ver cálculo».' },
       { p: '¿Qué son los íconos «?»?',
         r: 'Pasa el cursor o tócalos: explican en una línea qué significa cada dato.' },
       { p: '¿Cómo vuelvo a ver el tutorial?',
@@ -88,6 +105,9 @@ const PREGUNTAS = [
 
 const GLOSARIO_AYUDA = [
   ['Stock', 'Unidades que tienes ahora en el local.'],
+  ['Matriz de resultados monetarios', 'Tabla que compara el resultado estimado de cada cantidad de pedido frente a varios escenarios de demanda. No es una matriz de costos.'],
+  ['Resultado monetario de una alternativa', 'Ingresos por las unidades que se venderían menos el costo de la compra nueva; no incluye gastos de operación, impuestos ni almacenamiento.'],
+  ['VME (valor monetario esperado)', 'Promedio ponderado de los resultados monetarios por la probabilidad de cada escenario; las probabilidades deben sumar 100%.'],
   ['Punto de reorden (Pedir cuando queden, R)', 'Cuando el stock llegue a este número, haz el pedido para no quedarte sin producto mientras llega.'],
   ['Cantidad ideal a pedir (Q*, EOQ)', 'Cuánto pedir cada vez para gastar lo menos posible al año entre hacer pedidos y guardar mercadería.'],
   ['Cada cuántos días pedir (T)', 'Tiempo entre un pedido y el siguiente si pides siempre la cantidad ideal.'],
@@ -116,7 +136,7 @@ function abrirPanelAyuda() {
   alternarMenuUsuario(false);
   cerrarMenu();
   const vista = vistaActual();
-  const nombreVista = { dashboard: S('el Inicio', 'el Dashboard'), inventarios: 'Inventario', pedidos: 'Pedidos', caja: 'Caja / Ventas', colas: S('Atención en caja', 'Colas'), acerca: 'Acerca del proyecto' }[vista] || 'esta pantalla';
+  const nombreVista = { dashboard: S('el Inicio', 'el Dashboard'), inventarios: 'Inventario', decisiones: 'Decisiones de compra', pedidos: 'Pedidos', caja: 'Caja / Ventas', colas: S('Atención en caja', 'Colas'), acerca: 'Acerca del proyecto' }[vista] || 'esta pantalla';
 
   $panelAyuda = document.createElement('div');
   $panelAyuda.className = 'ayuda-capa';

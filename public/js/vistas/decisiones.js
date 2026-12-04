@@ -19,13 +19,23 @@ vistas.decisiones = async function () {
       <div class="card-header">
         <div>
           <h2>Matriz de decisiones de compra</h2>
-          <p class="sub"><strong>¿Para qué sirve?</strong> Te ayuda a elegir cuánto pedir de un producto según distintos escenarios de demanda, viendo qué conviene más según tu criterio.</p>
+          <p class="sub"><strong>¿Para qué sirve?</strong> Te ayuda a elegir cuánto pedir según distintos escenarios de demanda. Compara una matriz de beneficios o resultados monetarios estimados: ingresos por las unidades vendidas menos el costo de la compra nueva. No es una matriz de costos y no incluye gastos de operación, impuestos ni almacenamiento.</p>
         </div>
       </div>
 
-      <p class="decision-resumen-corto">Elige un producto, revisa o edita las demandas y pedidos (filas vs. columnas) y pulsa <strong>Calcular</strong> para ver el resultado de caja y la opción recomendada.</p>
+      <p class="decision-resumen-corto">${S(
+    'Elige un producto, revisa las demandas y cantidades sugeridas o edítalas. La matriz se actualiza al cambiar los datos; pulsa Calcular para ver la recomendación.',
+    'Elige un producto, edita demandas y cantidades, revisa la matriz estimada y pulsa Calcular para ver el procedimiento del criterio seleccionado.',
+  )}</p>
+      <div class="aviso aviso-info decision-explicacion-matriz">
+        ${ico('info')}
+        <div><strong>Matriz de beneficios (resultados monetarios estimados), no de costos.</strong>
+          Cada celda se calcula automáticamente como ingresos por las unidades que se venderían menos el costo de la compra nueva.
+          Elige un producto y edita demandas y cantidades de pedido para ver la estimación actualizarse antes de calcular.
+          No incluye operación, impuestos ni almacenamiento.</div>
+      </div>
 
-      <details class="decision-nota-desplegable">
+      <details class="decision-nota-desplegable solo-simple">
         <summary>Reglas de cálculo y qué no incluye</summary>
         <p class="formula-nota">El resultado de caja es el ingreso de las ventas menos el costo de las unidades del nuevo pedido. El stock que ya tenías no se vuelve a cobrar: sus unidades vendidas generan ingresos. Las unidades sobrantes se muestran como inventario que sigue disponible, no como pérdida. No se incluyen gastos de operación, impuestos ni costo de almacenamiento.</p>
       </details>
@@ -129,6 +139,7 @@ vistas.decisiones = async function () {
                       </label>
                     </div>
                   </th>`).join('')}
+                <th scope="col" id="encabezadoProcedimiento" class="decision-procedimiento-col" hidden>Resultado del criterio</th>
                 <th scope="col" class="decision-vme-col" hidden>Valor monetario esperado (VME)</th>
               </tr>
             </thead>
@@ -147,8 +158,9 @@ vistas.decisiones = async function () {
                   </th>
                   ${[0, 1, 2].map((escenario) => `
                     <td id="pago_${indice}_${escenario}" class="num decision-pago">
-                      <span class="decision-vacio">Llene aquí y pulse Calcular</span>
+                      <span class="decision-vacio">Ingresa demandas y pedidos</span>
                     </td>`).join('')}
+                  <td id="procedimiento_${indice}" class="num decision-procedimiento-col" hidden><span class="decision-vacio">—</span></td>
                   <td id="vme_${indice}" class="num decision-vme-col" hidden>
                     <span class="decision-vacio">—</span>
                   </td>
@@ -157,7 +169,10 @@ vistas.decisiones = async function () {
           </table>
         </div>
 
-        <p class="sub">Cada celda mostrará el resultado de caja para ese pedido si ocurre la demanda indicada en la columna. En pantallas pequeñas puedes deslizar la tabla horizontalmente.</p>
+        <p class="sub">${S(
+    'Cada celda muestra el resultado monetario estimado para ese pedido si ocurre la demanda de la columna. En pantallas pequeñas puedes deslizar la tabla horizontalmente.',
+    'Filas: alternativas de pedido. Columnas: escenarios de demanda. Los importes se calculan con los datos del producto y se actualizan al editar las cantidades.',
+  )}</p>
         <p class="error error-general" id="errorDecisiones"></p>
       </form>
     </div>
@@ -169,6 +184,40 @@ vistas.decisiones = async function () {
   const selectCriterio = form.elements.criterio;
   const panelProbabilidades = document.getElementById('probabilidadesVme');
   const panelHurwicz = document.getElementById('coeficienteHurwicz');
+
+  const actualizarVistaPreviaDecisiones = () => {
+    const producto = decisiones.productos.find((p) => p.id === Number(selectProducto.value));
+    const demandas = [0, 1, 2].map((indice) => form.elements[`demanda_${indice}`].value);
+    const pedidos = [0, 1, 2].map((indice) => form.elements[`pedido_${indice}`].value);
+    const valoresValidos = (valores) => valores.every((valor) =>
+      valor !== '' && Number.isInteger(Number(valor)) && Number(valor) >= 0 && Number(valor) <= 10000000);
+
+    [0, 1, 2].forEach((fila) => {
+      [0, 1, 2].forEach((columna) => {
+        const celda = document.getElementById(`pago_${fila}_${columna}`);
+        if (!producto || !valoresValidos(demandas) || !valoresValidos(pedidos)) {
+          celda.innerHTML = '<span class="decision-vacio">Completa demandas y pedidos válidos</span>';
+          return;
+        }
+        const pedido = Number(pedidos[fila]);
+        const demanda = Number(demandas[columna]);
+        const disponibles = producto.stock_actual + pedido;
+        const vendidas = Math.min(disponibles, demanda);
+        const sobrantes = Math.max(disponibles - demanda, 0);
+        const demandaNoAtendida = Math.max(demanda - disponibles, 0);
+        const ingresos = Math.round(vendidas * producto.precio_venta * 100) / 100;
+        const costoPedido = Math.round(pedido * producto.costo_unitario * 100) / 100;
+        const resultadoCaja = Math.round((ingresos - costoPedido) * 100) / 100;
+        const tono = resultadoCaja > 0
+          ? 'decision-monto-ok'
+          : (resultadoCaja < 0 ? 'decision-monto-neg' : 'decision-monto-cero');
+        celda.innerHTML = `
+          <strong class="decision-monto ${tono}">${fmtBs(resultadoCaja)}</strong>
+          <small>${fmtBs(ingresos)} ingresos − ${fmtBs(costoPedido)} pedido</small>
+          <small>Estimado · ${fmtNum(vendidas)} vendidas · ${fmtNum(sobrantes)} sobrantes${demandaNoAtendida ? ` · ${fmtNum(demandaNoAtendida)} no atendidas` : ''}</small>`;
+      });
+    });
+  };
 
   const actualizarDetalleProducto = () => {
     const producto = decisiones.productos.find((p) => p.id === Number(selectProducto.value));
@@ -197,10 +246,13 @@ vistas.decisiones = async function () {
     const esVme = selectCriterio.value === 'vme';
     panelProbabilidades.hidden = !esVme;
     document.querySelectorAll('.decision-vme-col').forEach((celda) => {
-      celda.hidden = !esVme;
+      celda.hidden = !esVme || esAcademico();
+    });
+    document.querySelectorAll('.decision-procedimiento-col').forEach((celda) => {
+      celda.hidden = !esAcademico() || !ultimoResultado;
     });
     document.getElementById('btnCalcularDecisiones').innerHTML =
-      `${ico('calculator')} ${esVme ? 'Calcular matriz y árbol' : 'Calcular matriz'}`;
+      `${ico('calculator')} ${esAcademico() ? 'Calcular procedimiento' : (esVme ? 'Calcular matriz y árbol' : 'Calcular matriz')}`;
     if (!panelProbabilidades.hidden) actualizarSumaProbabilidades();
   };
 
@@ -223,6 +275,7 @@ vistas.decisiones = async function () {
   actualizarPanelVme();
   actualizarPanelHurwicz();
   actualizarDetalleProducto();
+  actualizarVistaPreviaDecisiones();
 
   const restablecer = async () => {
     const producto = decisiones.productos.find((p) => p.id === Number(selectProducto.value));
@@ -234,6 +287,7 @@ vistas.decisiones = async function () {
     botonCalcular.disabled = true;
     ultimoResultado = null;
     limpiarResultadosDecisiones();
+    actualizarVistaPreviaDecisiones();
     try {
       const demandaHistorica = await api(`/ventas/demanda?dias=${dias}`);
       if (solicitud !== solicitudSugerencias) return false;
@@ -265,6 +319,7 @@ vistas.decisiones = async function () {
         : `Sin ventas registradas en los ${demandaHistorica.dias} días completos anteriores; se usa la demanda anual guardada como referencia.`;
       document.getElementById('errorDecisiones').textContent = '';
       botonCalcular.disabled = false;
+      actualizarVistaPreviaDecisiones();
       return true;
     } catch (error) {
       if (solicitud === solicitudSugerencias) {
@@ -277,6 +332,7 @@ vistas.decisiones = async function () {
 
   selectProducto.addEventListener('change', () => {
     actualizarDetalleProducto();
+    actualizarVistaPreviaDecisiones();
     restablecer();
   });
   inputHorizonte.addEventListener('change', () => { restablecer(); });
@@ -285,7 +341,8 @@ vistas.decisiones = async function () {
     actualizarPanelVme();
     actualizarPanelHurwicz();
     ultimoResultado = null;
-    limpiarRecomendacionDecisiones();
+    limpiarResultadosDecisiones();
+    actualizarVistaPreviaDecisiones();
     limpiarErroresForm(form);
   });
   document.getElementById('btnSugerencias').addEventListener('click', restablecer);
@@ -294,22 +351,25 @@ vistas.decisiones = async function () {
     const nombre = evento.target.name || '';
     if (nombre === 'coeficiente_optimismo') {
       ultimoResultado = null;
-      limpiarRecomendacionDecisiones();
+      limpiarResultadosDecisiones();
     } else if (/^probabilidad_/.test(nombre)) {
       actualizarSumaProbabilidades();
       ultimoResultado = null;
-      limpiarRecomendacionDecisiones();
+      limpiarResultadosDecisiones();
     } else if (/^(demanda|pedido)_/.test(nombre)) {
       ultimoResultado = null;
       limpiarResultadosDecisiones();
     }
+    if (/^(coeficiente_optimismo|probabilidad_|demanda_|pedido_)/.test(nombre)) actualizarVistaPreviaDecisiones();
   });
 
   form.addEventListener('submit', async (evento) => {
     evento.preventDefault();
     limpiarErroresForm(form);
     document.getElementById('errorDecisiones').textContent = '';
+    ultimoResultado = null;
     limpiarResultadosDecisiones();
+    actualizarVistaPreviaDecisiones();
     const datos = {
       producto_id: selectProducto.value,
       horizonte_dias: inputHorizonte.value,
@@ -354,10 +414,14 @@ vistas.decisiones = async function () {
 
 function limpiarResultadosDecisiones() {
   limpiarRecomendacionDecisiones();
+  document.querySelectorAll('.decision-procedimiento-col').forEach((celda) => {
+    celda.hidden = true;
+    if (celda.tagName === 'TD') celda.innerHTML = '<span class="decision-vacio">—</span>';
+  });
   [0, 1, 2].forEach((fila) => {
     [0, 1, 2].forEach((columna) => {
       const celda = document.getElementById(`pago_${fila}_${columna}`);
-      if (celda) celda.innerHTML = '<span class="decision-vacio">Llene aquí y pulse Calcular</span>';
+      if (celda) celda.innerHTML = '<span class="decision-vacio">Ingresa demandas y pedidos</span>';
     });
     const celdaVme = document.getElementById(`vme_${fila}`);
     if (celdaVme) celdaVme.innerHTML = '<span class="decision-vacio">—</span>';
@@ -387,6 +451,21 @@ function mostrarMatrizDecisiones(resultado, criterio) {
   };
   const pedidoRecomendado = resultado.recomendaciones[criterio];
   const filaRecomendada = resultado.filas.find((fila) => fila.cantidad === pedidoRecomendado);
+  const esModoAcademico = esAcademico();
+  const etiquetasProcedimiento = {
+    optimista: 'Máximo por alternativa',
+    prudente: 'Mínimo por alternativa',
+    equilibrada: 'Promedio por alternativa',
+    hurwicz: 'Índice de Hurwicz',
+    savage: 'Arrepentimiento máximo',
+    vme: 'Valor monetario esperado',
+  };
+  const encabezadoProcedimiento = document.getElementById('encabezadoProcedimiento');
+  encabezadoProcedimiento.textContent = etiquetasProcedimiento[criterio];
+  encabezadoProcedimiento.hidden = !esModoAcademico;
+  document.querySelectorAll('.decision-procedimiento-col').forEach((celda) => {
+    celda.hidden = !esModoAcademico;
+  });
   const medidas = {
     optimista: ['mejor resultado posible', filaRecomendada.mejor_caso],
     prudente: ['peor resultado garantizado', filaRecomendada.peor_caso],
@@ -407,7 +486,7 @@ function mostrarMatrizDecisiones(resultado, criterio) {
     : `<p>Con <strong>${nombres[criterio][0]}</strong>, conviene pedir
         <strong>${fmtNum(pedidoRecomendado)} unidades</strong>. Su ${medidas[criterio][0]} es
         <strong>${fmtBs(medidas[criterio][1])}</strong>. ${comparacion}</p>`;
-  document.getElementById('conclusionDecisiones').innerHTML = `
+  document.getElementById('conclusionDecisiones').innerHTML = esModoAcademico ? '' : `
     <section class="card tarjeta-conclusion">
       ${ico('lightbulb')}
       <div>
@@ -437,6 +516,43 @@ function mostrarMatrizDecisiones(resultado, criterio) {
         </table>
       </div>
     </section>` : '';
+  const pasosPorAlternativa = resultado.filas.map((fila) => {
+    const valores = fila.pagos.map((pago) => fmtBs(pago.resultado_caja));
+    let operacion;
+    if (criterio === 'optimista') operacion = `máx(${valores.join('; ')}) = ${fmtBs(fila.mejor_caso)}`;
+    else if (criterio === 'prudente') operacion = `mín(${valores.join('; ')}) = ${fmtBs(fila.peor_caso)}`;
+    else if (criterio === 'equilibrada') operacion = `(${valores.join(' + ')}) ÷ 3 = ${fmtBs(fila.promedio)}`;
+    else if (criterio === 'hurwicz') {
+      operacion = `${fmtNum(resultado.coeficiente_optimismo)} × ${fmtBs(fila.mejor_caso)} + ${fmtNum(1 - resultado.coeficiente_optimismo)} × ${fmtBs(fila.peor_caso)} = ${fmtBs(fila.hurwicz)}`;
+    } else if (criterio === 'savage') {
+      operacion = `máx(${fila.arrepentimientos.map((valor) => fmtBs(valor)).join('; ')}) = ${fmtBs(fila.maximo_arrepentimiento)}`;
+    } else {
+      const aportes = fila.pagos.map((pago, indice) =>
+        `${fmtNum(resultado.escenarios[indice].probabilidad)}% × ${fmtBs(pago.resultado_caja)}`);
+      operacion = `${aportes.join(' + ')} = ${fmtBs(fila.vme)}`;
+    }
+    return `<li class="${fila.cantidad === pedidoRecomendado ? 'decision-elegida' : ''}">
+      <strong>${esc(fila.nombre)} · ${fmtNum(fila.cantidad)} unidades</strong>
+      <span>${operacion}</span>
+    </li>`;
+  }).join('');
+  const seleccionPor = criterio === 'savage' ? 'el menor arrepentimiento máximo' : 'el mayor valor de la columna';
+  const procedimientoAcademico = `
+    <section class="card decision-academico-procedimiento">
+      <div class="card-header">
+        <div>
+          <h2>Procedimiento aplicado: ${esc(nombres[criterio][0])}</h2>
+          <p class="sub">${esc(nombres[criterio][1])}</p>
+        </div>
+      </div>
+      <p>La columna <strong>${esc(etiquetasProcedimiento[criterio])}</strong> resume el cálculo para cada fila de la matriz. Compara esos valores y selecciona la alternativa con ${seleccionPor}.</p>
+      <ol class="decision-pasos-alternativa">${pasosPorAlternativa}</ol>
+      ${tablaArrepentimientos}
+      <div class="decision-recomendacion">
+        <strong>Resultado:</strong> pedir ${fmtNum(pedidoRecomendado)} unidades.
+        El valor del criterio es <strong>${fmtBs(medidas[criterio][1])}</strong>.
+      </div>
+    </section>`;
   resultado.filas.forEach((fila, indiceFila) => {
     const esRecomendada = fila.cantidad === pedidoRecomendado;
     const filaTabla = document.getElementById(`pedido_fila_${indiceFila}`);
@@ -444,15 +560,30 @@ function mostrarMatrizDecisiones(resultado, criterio) {
     const badge = document.getElementById(`badge_rec_${indiceFila}`);
     if (badge) badge.hidden = !esRecomendada;
     document.getElementById(`vme_${indiceFila}`).innerHTML = `<strong>${fmtBs(fila.vme)}</strong>`;
+    const metrica = {
+      optimista: fila.mejor_caso,
+      prudente: fila.peor_caso,
+      equilibrada: fila.promedio,
+      hurwicz: fila.hurwicz,
+      savage: fila.maximo_arrepentimiento,
+      vme: fila.vme,
+    }[criterio];
+    document.getElementById(`procedimiento_${indiceFila}`).innerHTML = `
+      <strong>${fmtBs(metrica)}</strong>${esRecomendada ? '<small>Elegido</small>' : ''}`;
     fila.pagos.forEach((pago, indiceColumna) => {
       const tono = pago.resultado_caja > 0
         ? 'decision-monto-ok'
         : (pago.resultado_caja < 0 ? 'decision-monto-neg' : 'decision-monto-cero');
       document.getElementById(`pago_${indiceFila}_${indiceColumna}`).innerHTML = `
         <strong class="decision-monto ${tono}">${fmtBs(pago.resultado_caja)}</strong>
+        <small>${fmtBs(pago.ingresos)} ingresos − ${fmtBs(pago.costo_pedido)} pedido</small>
         <small>${fmtNum(pago.vendidas)} vendidas · ${fmtNum(pago.sobrantes)} sobrantes${pago.demanda_no_atendida ? ` · ${fmtNum(pago.demanda_no_atendida)} no atendidas` : ''}</small>`;
     });
   });
+  if (esModoAcademico) {
+    document.getElementById('resultadoDecisiones').innerHTML = procedimientoAcademico;
+    return;
+  }
   const arbol = criterio === 'vme' ? `
     <section class="decision-arbol-seccion">
       <h3>Árbol de decisión para VME</h3>

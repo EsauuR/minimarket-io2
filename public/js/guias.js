@@ -79,6 +79,31 @@ const GUIAS = {
     ],
   },
 
+  /* ---------- Decisiones de compra ---------- */
+  decisiones: {
+    ruta: '#/decisiones',
+    pasos: [
+      { titulo: 'Decisiones de compra', icono: 'git-branch',
+        texto: 'Compara cantidades de pedido frente a escenarios de demanda. La matriz muestra beneficios estimados, no una matriz de costos.' },
+      { objetivo: '.decision-explicacion-matriz', icono: 'info', titulo: 'Qué significan los importes',
+        texto: 'Cada celda se calcula con el precio de venta, costo y stock del producto. Puedes editar las demandas y cantidades; los importes se actualizan automáticamente.' },
+      { objetivo: '#formDecisiones', icono: 'sliders-horizontal', titulo: 'Configurar la comparación',
+        texto: 'Elige producto, período, criterio, demandas y cantidades de pedido. La matriz se estima antes de calcular la recomendación.' },
+      { objetivo: '.tabla-decisiones', icono: 'table', titulo: 'Matriz de resultados',
+        texto: 'Las filas son las alternativas de pedido y las columnas los escenarios de demanda. En modo académico, al calcular se añade una columna con la regla aplicada a cada fila.' },
+      { objetivo: '#coeficienteHurwicz', icono: 'sliders-horizontal', titulo: 'Hurwicz',
+        texto: 'Ajusta α entre 0 y 1 para ponderar el peor y el mejor resultado.' },
+      { objetivo: '#probabilidadesVme', icono: 'percent', titulo: 'Probabilidades del VME',
+        texto: 'Define la probabilidad de cada demanda. Deben sumar 100%; se recomienda la alternativa con mayor resultado monetario esperado.' },
+      { objetivo: '#btnCalcularDecisiones', icono: 'calculator', titulo: 'Calcular el criterio',
+        texto: 'Pulsa para obtener la alternativa recomendada; en modo académico se muestra el procedimiento con estos mismos resultados.' },
+      { objetivo: ['.decision-academico-procedimiento', '#conclusionDecisiones'], diferido: true, icono: 'list-checks', titulo: 'Procedimiento y decisión',
+        texto: 'Revisa el cálculo de cada alternativa y la cantidad recomendada según el criterio seleccionado.' },
+      { objetivo: '#conclusionDecisiones', icono: 'lightbulb', titulo: 'Recomendación',
+        texto: 'La conclusión muestra la cantidad recomendada y el valor que obtuvo con el criterio elegido.' },
+    ],
+  },
+
   /* ---------- Pedidos ---------- */
   pedidos: {
     ruta: '#/pedidos',

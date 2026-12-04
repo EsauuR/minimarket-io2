@@ -1,38 +1,66 @@
 <!-- ================= CÓMO FUNCIONA ================= -->
       <section class="landing-section landing-how" id="como-funciona" data-landing-view="como-funciona" hidden>
         <div class="landing-section-heading">
-          <span class="landing-eyebrow">03 · Conecta</span>
-          <h2>De cada venta a una recomendación</h2>
-          <p>La operación diaria alimenta los datos que permiten planificar reposición y atención en caja.</p>
+          <span class="landing-eyebrow">04 · Conecta</span>
+          <h2>De cada venta a una operación mejor planificada</h2>
+          <p>OptiMarket conecta ventas, inventario, pedidos y atención en caja. Cada módulo usa los datos que necesita para ayudar a decidir sin mezclar sus cálculos.</p>
         </div>
         <div class="landing-flow-steps">
           <article class="landing-flow-step">
             <span class="landing-flow-step-number">01</span>
             <span class="landing-flow-step-icon"><i data-lucide="shopping-bag"></i></span>
             <h3>Venta en caja</h3>
-            <p>Se registra cada venta y cada cliente atendido.</p>
+            <p>Un ticket puede incluir varios productos y cantidades. El ticket completo cuenta como un cliente atendido.</p>
           </article>
           <i class="landing-flow-arrow" data-lucide="arrow-right" aria-hidden="true"></i>
           <article class="landing-flow-step">
             <span class="landing-flow-step-number">02</span>
             <span class="landing-flow-step-icon"><i data-lucide="package-check"></i></span>
             <h3>Actualiza el stock</h3>
-            <p>La venta descuenta las unidades del inventario del producto.</p>
+            <p>Se descuentan las unidades vendidas del producto y de sus lotes disponibles, empezando por el que vence antes.</p>
           </article>
           <i class="landing-flow-arrow" data-lucide="arrow-right" aria-hidden="true"></i>
           <article class="landing-flow-step">
             <span class="landing-flow-step-number">03</span>
             <span class="landing-flow-step-icon"><i data-lucide="chart-no-axes-combined"></i></span>
-            <h3>Estima d y λ</h3>
-            <p>El historial de productos estima demanda d; las ventas por hora estiman llegadas λ.</p>
+            <h3>Estima demanda y llegadas</h3>
+            <p>Las unidades vendidas por producto alimentan la demanda d; los tickets por hora representan las llegadas λ de clientes.</p>
           </article>
           <i class="landing-flow-arrow" data-lucide="arrow-right" aria-hidden="true"></i>
           <article class="landing-flow-step">
             <span class="landing-flow-step-number">04</span>
             <span class="landing-flow-step-icon"><i data-lucide="lightbulb"></i></span>
-            <h3>Genera recomendaciones</h3>
-            <p>EOQ y reorden orientan las compras; los modelos de colas ayudan a planificar las cajas.</p>
+            <h3>Compara alternativas</h3>
+            <p>EOQ y el punto de reorden orientan la reposición; Colas compara la atención y Decisiones evalúa pedidos ante demandas inciertas.</p>
           </article>
         </div>
-        <div class="landing-process-note"><i data-lucide="workflow"></i><p><strong>Dos análisis, una fuente de información:</strong> las ventas conectan el abastecimiento de productos con la capacidad de atención, sin mezclar sus modelos ni sus indicadores.</p></div>
+        <div class="landing-process-note"><i data-lucide="workflow"></i><p><strong>Una operación, tres perspectivas:</strong> las mismas ventas se interpretan como unidades por producto para inventarios y como tickets/clientes por hora para colas. El módulo de decisiones usa el producto, su stock y escenarios posibles para comparar cantidades de pedido.</p></div>
+        <div class="landing-section-heading landing-how-subheading">
+          <span class="landing-eyebrow">Más que registrar ventas</span>
+          <h2>También se controla lo que entra y lo que vence</h2>
+          <p>El flujo incluye el ingreso de mercadería y el seguimiento del stock, desde que llega hasta que se vende o se retira.</p>
+        </div>
+        <div class="landing-models landing-how-details">
+          <article class="landing-model">
+            <span class="landing-module-icon"><i data-lucide="calendar-clock"></i></span>
+            <span class="landing-model-kicker">Inventario por lotes</span>
+            <h3>Fechas de caducidad y alertas</h3>
+            <p>Al recibir un pedido o agregar stock puedes registrar la fecha del lote. El sistema avisa cuando vence dentro de los próximos 15 días y bloquea la venta de unidades vencidas.</p>
+            <p>Al migrar, el stock que ya existía queda marcado «sin fecha» hasta que se clasifique. Puedes dividirlo en varios lotes sin duplicar unidades.</p>
+          </article>
+          <article class="landing-model">
+            <span class="landing-module-icon landing-module-icon-green"><i data-lucide="truck"></i></span>
+            <span class="landing-model-kicker">Reposición</span>
+            <h3>Pedido, recepción y stock</h3>
+            <p>Registra pedidos a proveedores y su fecha estimada de llegada. Al recibirlos, la cantidad se suma al inventario como un nuevo lote, con su vencimiento cuando corresponda.</p>
+            <p>Si un lote ya venció, se retira del stock confirmándolo como merma; queda registro del retiro.</p>
+          </article>
+          <article class="landing-model">
+            <span class="landing-module-icon"><i data-lucide="git-branch"></i></span>
+            <span class="landing-model-kicker">Decisiones con escenarios</span>
+            <h3>Compara antes de elegir</h3>
+            <p>Contrasta pedidos pequeños, medios y grandes frente a demandas baja, normal y alta. Puedes usar criterios como Maximin, Maximax, Hurwicz, Laplace y Savage; el VME requiere probabilidades que sumen 100%.</p>
+          </article>
+        </div>
+        <p class="landing-model-note"><i data-lucide="info"></i> En Colas, un ticket cuenta como un cliente aunque incluya varios productos. La demanda, en cambio, suma las unidades vendidas de cada producto.</p>
       </section>

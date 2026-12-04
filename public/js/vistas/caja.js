@@ -5,7 +5,7 @@
 const caja = {
   tab: 'pos',
   productos: [],
-  posProducto: null,
+  busqueda: '',
   carrito: [],
   filtros: { desde: '', hasta: '', producto_id: '' },
   dias: 30,                                // período de observación (demanda y λ)
@@ -88,146 +88,190 @@ async function tabPos(panel) {
 
   panel.innerHTML = `
     <div class="grid grid-pos">
-      <form class="card" id="formVenta" novalidate>
-        <h2>Nuevo ticket</h2>
-        <p class="sub">Agrega uno o varios productos. El ticket completo cuenta como un cliente atendido en caja.</p>
-
-        <label class="campo">
-          <span>Producto</span>
-          <select name="producto_id" id="posProducto" class="select select-ancho">
-            ${productos.map((p) => `<option value="${p.id}" ${p.id === caja.posProducto ? 'selected' : ''}
-                ${p.stock_vendible === 0 ? 'disabled' : ''}>${esc(p.nombre)} — disponible ${fmtNum(p.stock_vendible)}${p.stock_vendible === 0 ? ' (sin stock vendible)' : ''}</option>`).join('')}
-          </select>
-          <small class="error" data-error="producto_id"></small>
-        </label>
-
-        <div id="posInfo"></div>
-
-        <label class="campo">
-          <span>Cantidad</span>
-          <div class="stepper">
-            <button type="button" class="btn" data-paso="-1" aria-label="Restar uno">−</button>
-            <input name="cantidad" id="posCantidad" type="number" min="1" step="1" value="1" inputmode="numeric" />
-            <button type="button" class="btn" data-paso="1" aria-label="Sumar uno">+</button>
-          </div>
-          <small class="error" data-error="cantidad"></small>
-        </label>
-
-        <button type="button" class="btn" id="btnAgregarLinea">${ico('plus')} Agregar al ticket</button>
-        <div id="posCarrito"></div>
-        <div class="pos-total"><span>Total del ticket</span><strong id="posImporte">${fmtBs(0)}</strong></div>
-        <button type="submit" class="btn btn-primario btn-grande" id="btnVender" disabled>${ico('check')} Registrar venta</button>
-        <div id="posAviso"></div>
-      </form>
-
       <div class="card">
         <div class="card-header">
-          <div><h2>Tickets de hoy</h2><p class="sub" id="hoyResumen"></p></div>
+          <div><h2>Productos</h2><p class="sub">Busca por nombre o categoría y agrega productos al ticket.</p></div>
         </div>
-        <div id="listaHoy"></div>
+        <label class="buscador">
+          ${ico('search')}
+          <input id="posBuscar" type="search" placeholder="Buscar producto…" autocomplete="off"
+                 value="${esc(caja.busqueda)}" aria-label="Buscar producto por nombre o categoría" />
+        </label>
+        <ul class="pos-lista" id="posLista"></ul>
       </div>
+      <div class="card carrito" id="carrito"></div>
     </div>
+    <div id="posAviso"></div>
+    <div class="card seccion">
+      <div class="card-header">
+        <div><h2>Ventas de hoy</h2><p class="sub" id="hoyResumen"></p></div>
+      </div>
+      <div id="listaHoy"></div>
+    </div>`;
 
-    `;
-
-  const $sel = document.getElementById('posProducto');
-  const $cant = document.getElementById('posCantidad');
+  const posLista = document.getElementById('posLista');
+  const carrito = document.getElementById('carrito');
   const posAviso = document.getElementById('posAviso');
 
   const mostrarAvisoCarrito = (mensaje) => {
     posAviso.innerHTML = `<div class="aviso aviso-peligro aviso-compacto">${ico('alert-triangle')} <div>${esc(mensaje)}</div></div>`;
   };
 
+  const productosFiltrados = () => {
+    const normalizar = (texto) => texto.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const consulta = normalizar(caja.busqueda.trim());
+    return caja.productos.filter((producto) =>
+      !consulta || normalizar(producto.nombre).includes(consulta) || normalizar(producto.categoria).includes(consulta));
+  };
+
+  const renderListaPos = () => {
+    const lista = productosFiltrados();
+    posLista.innerHTML = lista.length ? lista.map((p) => {
+      const disponible = Math.max(0, p.stock_vendible - enCarrito(p.id));
+      const alertasLote = [
+        p.stock_vencido ? `<span class="texto-peligro">${fmtNum(p.stock_vencido)} vencidas</span>` : '',
+        p.stock_sin_fecha ? `${fmtNum(p.stock_sin_fecha)} sin fecha registrada; confirma su estado antes de vender` : '',
+      ].filter(Boolean).join(' · ');
+      return `
+        <li>
+          <button type="button" class="pos-item" data-agregar="${p.id}" ${disponible <= 0 ? 'disabled' : ''}
+                  aria-label="Agregar ${esc(p.nombre)} al ticket">
+            <span class="pos-item-info">
+              <strong>${esc(p.nombre)}</strong>
+              <small>${esc(p.categoria)} · ${fmtNum(disponible)} vendibles${enCarrito(p.id) ? ` · ${fmtNum(enCarrito(p.id))} en el ticket` : ''}</small>
+              <small>Stock ${fmtNum(p.stock_actual)} · R ${fmt(p.eoq.R, 1)}${alertasLote ? ` · ${alertasLote}` : ''}</small>
+              <small>${badgeEstado(p)}</small>
+            </span>
+            <span class="pos-item-precio">${fmtBs(p.precio_venta)}</span>
+            <span class="pos-item-mas">${ico('plus')}</span>
+          </button>
+        </li>`;
+    }).join('') : `<li>${estadoVacio({ icono: 'search-x', titulo: 'No se encontró ningún producto',
+      texto: `No hay productos que coincidan con «${esc(caja.busqueda)}».` })}</li>`;
+  };
+
   const renderCarrito = () => {
-    const total = caja.carrito.reduce((suma, linea) => {
+    const totales = caja.carrito.reduce((suma, linea) => {
       const producto = caja.productos.find((p) => p.id === linea.producto_id);
-      return suma + (producto ? producto.precio_venta * linea.cantidad : 0);
-    }, 0);
-    document.getElementById('posImporte').textContent = fmtBs(total);
-    document.getElementById('btnVender').disabled = caja.carrito.length === 0;
-    document.getElementById('posCarrito').innerHTML = caja.carrito.length ? `
-      <div class="tabla-wrap">
-        <table class="tabla-carrito">
-          <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Subtotal</th><th class="acciones"></th></tr></thead>
-          <tbody>${caja.carrito.map((linea) => {
-            const producto = caja.productos.find((p) => p.id === linea.producto_id);
-            if (!producto) return '';
-            return `<tr>
-              <td>${esc(producto.nombre)}</td>
-              <td class="num">${fmtNum(linea.cantidad)}</td>
-              <td class="num">${fmtBs(producto.precio_venta)}</td>
-              <td class="num">${fmtBs(producto.precio_venta * linea.cantidad)}</td>
-              <td class="acciones"><button type="button" class="btn-icono peligro" data-quitar-producto="${producto.id}" aria-label="Quitar ${esc(producto.nombre)}" title="Quitar">${ico('x')}</button></td>
-            </tr>`;
-          }).join('')}</tbody>
-        </table>
-      </div>` : '<p class="formula-nota">Todavía no hay productos en el ticket.</p>';
+      if (!producto) return suma;
+      suma.unidades += linea.cantidad;
+      suma.total += producto.precio_venta * linea.cantidad;
+      suma.ganancia += (producto.precio_venta - producto.costo_unitario) * linea.cantidad;
+      return suma;
+    }, { unidades: 0, total: 0, ganancia: 0 });
+    carrito.innerHTML = `
+      <div class="card-header">
+        <div>
+          <h2>${ico('shopping-cart')} Venta actual</h2>
+          <p class="sub">${S('Toda la venta cuenta como un cliente atendido.', 'Un ticket = un cliente para el cálculo de llegadas λ.')}</p>
+        </div>
+        ${caja.carrito.length ? `<button type="button" class="btn btn-chico btn-fantasma" data-vaciar>${ico('trash-2')} Vaciar</button>` : ''}
+      </div>
+      ${caja.carrito.length ? `
+        <ul class="carrito-lista">
+          ${caja.carrito.map((linea) => {
+            const p = caja.productos.find((producto) => producto.id === linea.producto_id);
+            if (!p) return '';
+            const disponible = Math.max(0, p.stock_vendible - linea.cantidad);
+            return `<li class="carrito-item">
+              <div class="carrito-nombre">
+                <strong>${esc(p.nombre)}</strong>
+                <small>${fmtBs(p.precio_venta)} c/u · ${fmtNum(p.stock_vendible)} vendibles${p.stock_sin_fecha ? ` · ${fmtNum(p.stock_sin_fecha)} sin fecha` : ''}</small>
+              </div>
+              <div class="stepper stepper-chico">
+                <button type="button" class="btn" data-menos="${p.id}" aria-label="Uno menos de ${esc(p.nombre)}">−</button>
+                <input type="number" min="1" max="${p.stock_vendible}" step="1" inputmode="numeric" value="${linea.cantidad}"
+                       data-cant="${p.id}" aria-label="Cantidad de ${esc(p.nombre)}" />
+                <button type="button" class="btn" data-mas="${p.id}" aria-label="Uno más de ${esc(p.nombre)}" ${disponible < 1 ? 'disabled' : ''}>+</button>
+              </div>
+              <strong class="carrito-subtotal">${fmtBs(linea.cantidad * p.precio_venta)}</strong>
+              <button type="button" class="btn-icono peligro" data-quitar="${p.id}" aria-label="Quitar ${esc(p.nombre)}" title="Quitar">${ico('x')}</button>
+            </li>`;
+          }).join('')}
+        </ul>
+        <div class="carrito-totales">
+          <div><span>${fmtNum(totales.unidades)} unidad${totales.unidades === 1 ? '' : 'es'}</span><span>Ganancia ${ayuda('ganancia')} <strong class="texto-ok">${fmtBs(totales.ganancia)}</strong></span></div>
+          <div class="carrito-total"><span>Total a cobrar</span><strong>${fmtBs(totales.total)}</strong></div>
+        </div>
+      ` : estadoVacio({ icono: 'shopping-cart', titulo: 'El carrito está vacío', texto: 'Busca un producto y agrégalo al ticket.' })}
+      <form id="formVenta" novalidate>
+        <button type="submit" class="btn btn-primario btn-grande btn-bloque" id="btnVender" ${caja.carrito.length ? '' : 'disabled'}>
+          ${ico('check')} Registrar venta · ${fmtBs(totales.total)}
+        </button>
+      </form>`;
   };
 
-  const actualizarInfo = () => {
-    const p = caja.productos.find((x) => x.id === Number($sel.value));
-    caja.posProducto = p?.id ?? null;
-    const agregado = caja.carrito.find((linea) => linea.producto_id === p?.id)?.cantidad || 0;
-    const disponible = p ? Math.max(0, p.stock_vendible - agregado) : 0;
-    document.getElementById('posInfo').innerHTML = p ? `
-      <div class="pos-info">
-        <div><span>Stock</span><strong>${fmtNum(p.stock_actual)} u</strong></div>
-        ${p.stock_vencido ? `<div class="texto-peligro"><span>Vencido · no vendible</span><strong>${fmtNum(p.stock_vencido)} u</strong></div>` : ''}
-        ${p.stock_sin_fecha ? `<div><span>Sin fecha registrada</span><strong>${fmtNum(p.stock_sin_fecha)} u</strong></div>` : ''}
-        <div><span>Disponible para agregar</span><strong>${fmtNum(disponible)} u</strong></div>
-        <div><span>Punto de reorden R</span><strong>${fmt(p.eoq.R, 1)} u</strong></div>
-        <div><span>Precio de venta</span><strong>${fmtBs(p.precio_venta)}</strong></div>
-        <div><span>Estado</span>${badgeEstado(p)}</div>
-      </div>` : '';
-    if (p?.stock_sin_fecha) {
-      document.getElementById('posInfo').innerHTML += `<div class="aviso aviso-info aviso-compacto">${ico('info')}
-        <div>${fmtNum(p.stock_sin_fecha)} unidad(es) no tienen fecha registrada; confirma su estado antes de venderlas.</div></div>`;
+  const modificarCantidad = (id, cantidad) => {
+    const linea = caja.carrito.find((item) => item.producto_id === id);
+    const producto = caja.productos.find((item) => item.id === id);
+    if (!linea || !producto) return;
+    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > producto.stock_vendible) {
+      toast(`La cantidad de ${producto.nombre} debe estar entre 1 y ${fmtNum(producto.stock_vendible)} unidades.`, 'error');
+      renderCarrito();
+      return;
     }
-    $cant.max = p ? disponible : '';
-    document.getElementById('btnAgregarLinea').disabled = !p || disponible < 1;
-  };
-
-  $sel.addEventListener('change', () => { limpiarErroresForm(panel); posAviso.innerHTML = ''; actualizarInfo(); });
-  $cant.addEventListener('input', () => { limpiarErroresForm(panel); posAviso.innerHTML = ''; actualizarInfo(); });
-  panel.querySelectorAll('[data-paso]').forEach((b) => b.addEventListener('click', () => {
-    $cant.value = Math.max(1, (parseInt($cant.value, 10) || 0) + Number(b.dataset.paso));
-    actualizarInfo();
-  }));
-
-  document.getElementById('btnAgregarLinea').addEventListener('click', () => {
-    limpiarErroresForm(panel);
-    posAviso.innerHTML = '';
-    const p = caja.productos.find((x) => x.id === Number($sel.value));
-    const cantidad = Number($cant.value);
-    if (!p) return mostrarErrorCampo(panel, 'producto_id', 'Selecciona un producto.');
-    if (!Number.isInteger(cantidad) || cantidad < 1) {
-      return mostrarErrorCampo(panel, 'cantidad', 'La cantidad debe ser un entero mayor o igual a 1.');
-    }
-
-    const existente = caja.carrito.find((linea) => linea.producto_id === p.id);
-    const cantidadActual = existente?.cantidad || 0;
-    if (cantidadActual + cantidad > p.stock_vendible) {
-      return mostrarAvisoCarrito(`Stock vendible insuficiente para ${p.nombre}: quedan ${p.stock_vendible - cantidadActual} unidad(es) disponibles.`);
-    }
-    if (existente) existente.cantidad += cantidad;
-    else caja.carrito.push({ producto_id: p.id, cantidad });
-    $cant.value = 1;
+    linea.cantidad = cantidad;
     renderCarrito();
-    actualizarInfo();
-  });
+    renderListaPos();
+  };
 
-  document.getElementById('posCarrito').addEventListener('click', (evento) => {
-    const boton = evento.target.closest('[data-quitar-producto]');
+  document.getElementById('posBuscar').addEventListener('input', (e) => {
+    caja.busqueda = e.target.value;
+    renderListaPos();
+  });
+  posLista.addEventListener('click', (e) => {
+    const boton = e.target.closest('[data-agregar]');
     if (!boton) return;
-    caja.carrito = caja.carrito.filter((linea) => linea.producto_id !== Number(boton.dataset.quitarProducto));
+    const producto = caja.productos.find((p) => p.id === Number(boton.dataset.agregar));
+    if (!producto) return;
+    const linea = caja.carrito.find((item) => item.producto_id === producto.id);
+    const cantidadActual = linea?.cantidad || 0;
+    if (cantidadActual >= producto.stock_vendible) {
+      return mostrarAvisoCarrito(`Stock vendible insuficiente para ${producto.nombre}.`);
+    }
+    if (linea) linea.cantidad += 1;
+    else caja.carrito.push({ producto_id: producto.id, cantidad: 1 });
     posAviso.innerHTML = '';
+    renderListaPos();
     renderCarrito();
-    actualizarInfo();
+  });
+  carrito.addEventListener('click', async (e) => {
+    const boton = e.target.closest('button');
+    if (!boton) return;
+    const id = Number(boton.dataset.mas || boton.dataset.menos || boton.dataset.quitar);
+    if (boton.hasAttribute('data-mas')) {
+      const linea = caja.carrito.find((item) => item.producto_id === id);
+      if (linea) modificarCantidad(id, linea.cantidad + 1);
+    } else if (boton.hasAttribute('data-menos')) {
+      const linea = caja.carrito.find((item) => item.producto_id === id);
+      if (linea) {
+        if (linea.cantidad <= 1) caja.carrito = caja.carrito.filter((item) => item.producto_id !== id);
+        else linea.cantidad -= 1;
+        renderListaPos();
+        renderCarrito();
+      }
+    } else if (boton.hasAttribute('data-quitar')) {
+      caja.carrito = caja.carrito.filter((item) => item.producto_id !== id);
+      renderListaPos();
+      renderCarrito();
+    } else if (boton.hasAttribute('data-vaciar')) {
+      const ok = await confirmar({ titulo: 'Vaciar el carrito', mensaje: '<p>¿Quitar todos los productos de la venta actual?</p>', textoOk: 'Vaciar', peligro: true, icono: 'trash-2' });
+      if (!ok) return;
+      caja.carrito = [];
+      renderListaPos();
+      renderCarrito();
+    }
+  });
+  carrito.addEventListener('change', (e) => {
+    const input = e.target.closest('[data-cant]');
+    if (!input) return;
+    const cantidad = input.value === '' ? NaN : Number(input.value);
+    modificarCantidad(Number(input.dataset.cant), cantidad);
   });
 
-  document.getElementById('formVenta').addEventListener('submit', async (e) => {
+  carrito.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'formVenta') return;
     e.preventDefault();
-    limpiarErroresForm(panel);
     posAviso.innerHTML = '';
     if (!caja.carrito.length) return mostrarAvisoCarrito('Agrega al menos un producto antes de registrar el ticket.');
     for (const linea of caja.carrito) {
@@ -254,7 +298,7 @@ async function tabPos(panel) {
       caja.carrito = [];
       modoPractica.eventos.add('venta');
       renderCarrito();
-      actualizarInfo();
+      renderListaPos();
       mostrarComprobante({
         id: 'PRÁCTICA',
         practica: true,
@@ -280,207 +324,25 @@ async function tabPos(panel) {
         if (producto) Object.assign(producto, actualizado);
       });
       caja.carrito = [];
-      caja.posProducto = (caja.productos.find((p) => p.stock_vendible > 0) || caja.productos[0])?.id ?? null;
-      $sel.innerHTML = caja.productos.map((producto) => `<option value="${producto.id}" ${producto.id === caja.posProducto ? 'selected' : ''}
-        ${producto.stock_vendible === 0 ? 'disabled' : ''}>${esc(producto.nombre)} — disponible ${fmtNum(producto.stock_vendible)}${producto.stock_vendible === 0 ? ' (sin stock vendible)' : ''}</option>`).join('');
-      $cant.value = 1;
+      renderListaPos();
       renderCarrito();
-      actualizarInfo();
       avisosTrasVenta(r.productos);
       renderHoy(await api('/ventas/hoy'));
     } catch (err) {
-      mostrarAvisoCarrito(err.message);
-    } finally {
-      btn.disabled = caja.carrito.length === 0;
+      toast(err.message, 'error');
+      if (err.status === 400 || err.status === 404) {
+        caja.productos = await api('/inventarios');
+        renderListaPos();
+        renderCarrito();
+      } else if (btn.isConnected) {
+        btn.disabled = false;
+      }
     }
   });
 
+  renderListaPos();
   renderCarrito();
-  actualizarInfo();
   renderHoy(hoy);
-}
-
-function productosFiltrados() {
-  const q = caja.busqueda.trim().toLocaleLowerCase('es')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const norm = (t) => t.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  return caja.productos.filter((p) => !q || norm(p.nombre).includes(q) || norm(p.categoria).includes(q));
-}
-
-function renderListaPos() {
-  const lista = productosFiltrados();
-  const $lista = document.getElementById('posLista');
-  if (!$lista) return;
-  $lista.innerHTML = lista.length ? lista.map((p) => {
-    const disponible = p.stock_actual - enCarrito(p.id);
-    return `
-      <li>
-        <button type="button" class="pos-item" data-agregar="${p.id}" ${disponible <= 0 ? 'disabled' : ''}
-                aria-label="Agregar ${esc(p.nombre)} al carrito">
-          <span class="pos-item-info">
-            <strong>${esc(p.nombre)}</strong>
-            <small>${esc(p.categoria)} · ${p.stock_actual === 0 ? '<span class="texto-peligro">agotado</span>'
-              : `quedan ${fmtNum(p.stock_actual)}`}${enCarrito(p.id) ? ` · ${enCarrito(p.id)} en el carrito` : ''}</small>
-          </span>
-          <span class="pos-item-precio">${fmtBs(p.precio_venta)}</span>
-          <span class="pos-item-mas">${ico('plus')}</span>
-        </button>
-      </li>`;
-  }).join('') : `<li>${estadoVacio({ icono: 'search-x', titulo: 'No se encontró ningún producto',
-    texto: `No hay productos que coincidan con «${esc(caja.busqueda)}».` })}</li>`;
-  $lista.querySelectorAll('[data-agregar]').forEach((b) => b.addEventListener('click', () => agregarAlCarrito(Number(b.dataset.agregar))));
-}
-
-function agregarAlCarrito(id, n = 1) {
-  const p = caja.productos.find((x) => x.id === id);
-  if (!p) return;
-  const nueva = enCarrito(id) + n;
-  if (nueva > p.stock_actual) {
-    toast(`Solo quedan ${p.stock_actual} unidad(es) de ${p.nombre}`, 'error');
-    return;
-  }
-  if (nueva <= 0) caja.carrito.delete(id); else caja.carrito.set(id, nueva);
-  renderCarrito();
-  renderListaPos();
-}
-
-function fijarCantidad(id, valor) {
-  const p = caja.productos.find((x) => x.id === id);
-  const n = valor === '' ? NaN : Number(valor);
-  if (!Number.isInteger(n) || n < 1) {
-    toast('La cantidad debe ser un número entero de 1 o más. Para sacarlo, usa la X.', 'error');
-  } else if (n > p.stock_actual) {
-    toast(`Solo quedan ${p.stock_actual} unidad(es) de ${p.nombre}`, 'error');
-    caja.carrito.set(id, p.stock_actual);
-  } else {
-    caja.carrito.set(id, n);
-  }
-  renderCarrito();
-  renderListaPos();
-}
-
-function totalesCarrito() {
-  let total = 0, ganancia = 0, unidades = 0;
-  for (const [id, cant] of caja.carrito) {
-    const p = caja.productos.find((x) => x.id === id);
-    total += cant * p.precio_venta;
-    ganancia += cant * (p.precio_venta - p.costo_unitario);
-    unidades += cant;
-  }
-  return { total, ganancia, unidades };
-}
-
-function renderCarrito() {
-  const cont = document.getElementById('carrito');
-  if (!cont) return;
-  const lineas = [...caja.carrito].map(([id, cant]) => ({ p: caja.productos.find((x) => x.id === id), cant }));
-  const t = totalesCarrito();
-
-  cont.innerHTML = `
-    <div class="card-header">
-      <div>
-        <h2>${ico('shopping-cart')} Venta actual</h2>
-        <p class="sub">${S('Toda la venta cuenta como un cliente atendido.', 'Una venta (carrito) = un cliente para el cálculo de llegadas λ.')}</p>
-      </div>
-      ${lineas.length ? `<button type="button" class="btn btn-chico btn-fantasma" id="btnVaciar">${ico('trash-2')} Vaciar</button>` : ''}
-    </div>
-    ${lineas.length ? `
-    <ul class="carrito-lista">
-      ${lineas.map(({ p, cant }) => `
-        <li class="carrito-item">
-          <div class="carrito-nombre">
-            <strong>${esc(p.nombre)}</strong>
-            <small>${fmtBs(p.precio_venta)} c/u</small>
-          </div>
-          <div class="stepper stepper-chico">
-            <button type="button" class="btn" data-menos="${p.id}" aria-label="Uno menos de ${esc(p.nombre)}">−</button>
-            <input type="number" min="1" max="${p.stock_actual}" step="1" inputmode="numeric" value="${cant}"
-                   data-cant="${p.id}" aria-label="Cantidad de ${esc(p.nombre)}" />
-            <button type="button" class="btn" data-mas="${p.id}" aria-label="Uno más de ${esc(p.nombre)}" ${cant >= p.stock_actual ? 'disabled' : ''}>+</button>
-          </div>
-          <strong class="carrito-subtotal">${fmtBs(cant * p.precio_venta)}</strong>
-          <button type="button" class="btn-icono peligro" data-quitar="${p.id}" aria-label="Quitar ${esc(p.nombre)}" title="Quitar">${ico('x')}</button>
-        </li>`).join('')}
-    </ul>
-    <div class="carrito-totales">
-      <div><span>${fmtNum(t.unidades)} unidad${t.unidades === 1 ? '' : 'es'}</span><span>Ganancia ${ayuda('ganancia')} <strong class="texto-ok">${fmtBs(t.ganancia)}</strong></span></div>
-      <div class="carrito-total"><span>Total a cobrar</span><strong>${fmtBs(t.total)}</strong></div>
-    </div>
-    <button type="button" class="btn btn-primario btn-grande btn-bloque" id="btnCobrar">${ico('check')} Cobrar ${fmtBs(t.total)}</button>`
-    : estadoVacio({ icono: 'shopping-cart', titulo: 'El carrito está vacío', texto: 'Toca un producto de la lista para agregarlo.' })}`;
-
-  cont.querySelectorAll('[data-mas]').forEach((b) => b.addEventListener('click', () => agregarAlCarrito(Number(b.dataset.mas))));
-  cont.querySelectorAll('[data-menos]').forEach((b) => b.addEventListener('click', () => agregarAlCarrito(Number(b.dataset.menos), -1)));
-  cont.querySelectorAll('[data-quitar]').forEach((b) => b.addEventListener('click', () => {
-    caja.carrito.delete(Number(b.dataset.quitar));
-    renderCarrito();
-    renderListaPos();
-  }));
-  cont.querySelectorAll('[data-cant]').forEach((i) => i.addEventListener('change', () => fijarCantidad(Number(i.dataset.cant), i.value)));
-  document.getElementById('btnVaciar')?.addEventListener('click', async () => {
-    const ok = await confirmar({ titulo: 'Vaciar el carrito', mensaje: '<p>¿Quitar todos los productos de la venta actual?</p>', textoOk: 'Vaciar', peligro: true, icono: 'trash-2' });
-    if (!ok) return;
-    caja.carrito.clear();
-    renderCarrito();
-    renderListaPos();
-  });
-  document.getElementById('btnCobrar')?.addEventListener('click', cobrar);
-}
-
-async function cobrar() {
-  const btn = document.getElementById('btnCobrar');
-  const items = [...caja.carrito].map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
-  if (!items.length) return toast('Agrega al menos un producto a la venta', 'error');
-  if (modoPractica.activo) return cobrarPractica();
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Registrando…';
-  try {
-    const r = await api('/ventas', { method: 'POST', body: { items } });
-    caja.carrito.clear();
-    // Stock, R y estado nuevos de los productos vendidos
-    r.productos.forEach((np) => Object.assign(caja.productos.find((x) => x.id === np.id) || {}, np));
-    renderCarrito();
-    renderListaPos();
-    avisosTrasVenta(r.productos);
-    mostrarComprobante(r.venta);
-    renderHoy(await api('/ventas/hoy'));
-  } catch (err) {
-    toast(err.message, 'error');
-    // Si cambió el stock (otra caja vendió), se recarga la lista
-    if (err.status === 400 || err.status === 404) {
-      caja.productos = await api('/inventarios');
-      renderListaPos();
-      renderCarrito();
-    } else if (btn.isConnected) {
-      btn.disabled = false;
-    }
-  }
-}
-
-/** Venta de práctica: arma el comprobante en el navegador, sin guardar nada ni tocar el stock. */
-function cobrarPractica() {
-  const ahora = new Date();
-  const p2 = (n) => String(n).padStart(2, '0');
-  const items = [...caja.carrito].map(([id, cantidad]) => {
-    const p = caja.productos.find((x) => x.id === id);
-    return {
-      producto: p.nombre, cantidad, precio_unitario: p.precio_venta,
-      subtotal: Math.round(cantidad * p.precio_venta * 100) / 100,
-      ganancia: Math.round(cantidad * (p.precio_venta - p.costo_unitario) * 100) / 100,
-    };
-  });
-  caja.carrito.clear();
-  renderCarrito();
-  renderListaPos();
-  modoPractica.eventos.add('venta');
-  mostrarComprobante({
-    id: 'PRÁCTICA', practica: true,
-    fecha_hora: `${ahora.getFullYear()}-${p2(ahora.getMonth() + 1)}-${p2(ahora.getDate())} ${p2(ahora.getHours())}:${p2(ahora.getMinutes())}:00`,
-    items,
-    unidades: items.reduce((s, i) => s + i.cantidad, 0),
-    total: Math.round(items.reduce((s, i) => s + i.subtotal, 0) * 100) / 100,
-    ganancia: Math.round(items.reduce((s, i) => s + i.ganancia, 0) * 100) / 100,
-  });
 }
 
 /** Avisa qué productos llegaron a su punto de pedido con esta venta. */

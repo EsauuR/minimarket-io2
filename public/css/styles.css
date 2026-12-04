@@ -628,7 +628,23 @@ input[type=date] { color-scheme: inherit; }
 .decision-precio-producto { display: block; padding: 7px 9px; border-radius: 8px; background: var(--surface-2); color: var(--text); }
 .decision-precio-producto strong { color: var(--primary-text); }
 .decision-vme-col[hidden] { display: none; }
+.decision-procedimiento-col[hidden] { display: none !important; }
 .decision-resultado { margin-top: 20px; }
+.decision-explicacion-matriz { margin: 12px 0 16px; }
+.decision-academico-procedimiento { margin-top: 18px; }
+.decision-academico-procedimiento > p { line-height: 1.65; }
+.decision-pasos-alternativa {
+  display: grid; gap: 8px; list-style: none; margin: 14px 0; padding: 0;
+}
+.decision-pasos-alternativa li {
+  display: grid; gap: 4px; padding: 11px 13px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface-2);
+}
+.decision-pasos-alternativa li span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.decision-pasos-alternativa li.decision-elegida {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+}
 .decision-resumen { display: grid; gap: 12px; max-width: 88ch; margin-bottom: 20px; }
 .decision-resumen p { line-height: 1.7; }
 .decision-arrepentimientos { margin-top: 20px; }
